@@ -1,0 +1,13 @@
+# рабочие папки агентов и временные материалы
+agents/
+audio/
+old_planet/
+shots/
+chert_preview.html
+
+# однофайловая сборка (выдаётся в чате); в репозитории лежит веб-версия index.html + assets.js
+chert.html
+
+.DS_Store
+node_modules/
+*.log
