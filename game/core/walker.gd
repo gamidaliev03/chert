@@ -2,19 +2,20 @@ extends CharacterBody3D
 
 const WALK_SPEED := 3.75
 const RUN_SPEED := 6.25
-const ROTATION_SPEED := 2.15
+const CROUCH_SPEED := 1.70
 
 var visual: Node3D
 var heading := 0.0
 var pitch := -0.20
 var seated := false
+var crouched := false
+var capsule := CapsuleShape3D.new()
+var collider := CollisionShape3D.new()
 
 
 func _ready() -> void:
-	var capsule := CapsuleShape3D.new()
 	capsule.height = 1.69
 	capsule.radius = 0.30
-	var collider := CollisionShape3D.new()
 	collider.shape = capsule
 	collider.position.y = capsule.height * 0.5
 	add_child(collider)
@@ -25,16 +26,19 @@ func _ready() -> void:
 
 
 func walk(delta: float) -> void:
-	heading += (Input.get_action_strength("look_left") - Input.get_action_strength("look_right")) * ROTATION_SPEED * delta
 	var direction := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var travel := Vector3(direction.x, 0, direction.y).rotated(Vector3.UP, heading)
 	var pace := RUN_SPEED if Input.is_action_pressed("run") else WALK_SPEED
+	if crouched:
+		pace = CROUCH_SPEED
 	var goal := travel * pace
 	var acceleration := 28.0 * delta
 	velocity.x = move_toward(velocity.x, goal.x, acceleration)
 	velocity.z = move_toward(velocity.z, goal.z, acceleration)
 	if not is_on_floor():
 		velocity.y -= 16.0 * delta
+	elif not crouched and Input.is_action_just_pressed("jump"):
+		velocity.y = 5.08
 	else:
 		velocity.y = -0.1
 	move_and_slide()
@@ -47,6 +51,20 @@ func walk(delta: float) -> void:
 func aim(delta: Vector2) -> void:
 	heading -= delta.x * 0.003
 	pitch = clampf(pitch - delta.y * 0.0025, -0.67, 0.20)
+
+
+func set_crouched(enabled: bool) -> void:
+	if crouched == enabled:
+		return
+	if not enabled and is_inside_tree():
+		var up := PhysicsRayQueryParameters3D.create(position + Vector3.UP * 1.04, position + Vector3.UP * 1.71, 1)
+		if not get_world_3d().direct_space_state.intersect_ray(up).is_empty():
+			return
+	crouched = enabled
+	capsule.height = 1.08 if crouched else 1.69
+	collider.position.y = capsule.height * 0.5
+	if is_instance_valid(visual):
+		visual.scale.y = 0.71 if crouched else 1.0
 
 
 func stop() -> void:

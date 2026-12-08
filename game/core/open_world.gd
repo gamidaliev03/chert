@@ -1,0 +1,690 @@
+extends Node
+
+const Regions := preload("res://world/regions.gd")
+const Actions := preload("res://core/first_week_actions.gd")
+const Leisure := preload("res://core/local_leisure.gd")
+const Mayor := preload("res://sim/mayor.gd")
+const Perception := preload("res://sim/perception.gd")
+const Reputation := preload("res://sim/reputation.gd")
+const Atlas := preload("res://world/region_atlas.gd")
+const MapView := preload("res://ui/atlas.gd")
+const VenuePlay := preload("res://core/venue_play.gd")
+const HomeResident := preload("res://core/home_resident.gd")
+const Homes := preload("res://world/region_home_instances.gd")
+const Taxi := preload("res://core/taxi_play.gd")
+
+const PLACES := {
+	"brod_pasture": ["Пастбище и пастух", Vector3(53.2, 0, 256.8)],
+	"brod_market": ["Продавец на рынке", Vector3(25.25, 0, 63.7)],
+	"taxi_stand": ["Стоянка такси", Vector3(14, 0, 34.7)],
+	"food_court": ["Фудкорт ТЦ", Vector3(20.0, 0, 60.8)],
+	"fairground": ["Ярмарочный павильон", Vector3(24.0, 0, 184.3)],
+	"store": ["Продуктовая лавка", Vector3(-8.7, 0, 59.1)],
+	"clothing": ["Сдать одежду", Vector3(-2.4, 0, 145.0)],
+	"groceries": ["Сдать продукты", Vector3(-0.3, 0, 145.0)],
+	"pawnshop": ["Приёмка при ломбарде", Vector3(-1.7, 0, 145.2)],
+	"precinct": ["Дежурная часть", Vector3(25.0, 0, 106.0)],
+	"casino": ["Золотая рыбка", Vector3(-12.0, 0, 97.1)],
+	"river_camp": ["Палатка у реки", Vector3(28.0, 0, -15.0)],
+	"brewery_west": ["Западная пивоварня", Vector3.INF],
+	"brewery_east": ["Восточная пивоварня", Vector3.INF],
+	"kunis_hall": ["Мэрия Куниса", Vector3.INF],
+	"liquor_shop": ["Алкомаркет «Пузырчатый конь»", Vector3.INF],
+	"island_office": ["Адвокатура", Vector3.INF],
+}
+
+var game
+var friday
+var regions: Regions
+var actions: Actions
+var leisure: Leisure
+var mayor: Mayor
+var venues: VenuePlay
+var taxi: Taxi
+var transport
+var state: Dictionary
+var shared: Dictionary
+var tick := 0.0
+var location := ""
+var searching: Node3D
+var search_clock := 0.0
+var search_id := ""
+var search_status := ""
+var home_resident: HomeResident
+var guest_house: Node3D
+var _closing_guest_house: Node3D
+var _house_light_minute := -1
+
+
+func _init(owner: Node, story: Node) -> void:
+	game = owner
+	friday = story
+
+
+func setup() -> void:
+	shared = game.dinner.state
+	state = shared.get_or_add("world_play", {"promises": {}, "task": {}, "events": [], "visited": {}, "guest": {}})
+	actions = Actions.new(friday, game)
+	leisure = Leisure.new(game)
+	mayor = Mayor.new(shared)
+	regions = Regions.new()
+	regions.configure(friday.population)
+	add_child(regions)
+	regions.follow(game.player.position, true)
+	home_resident = HomeResident.new(game, friday.population)
+	venues = VenuePlay.new(game, self)
+	taxi = Taxi.new(self)
+	if ResourceLoader.exists("res://core/regional_transport.gd"):
+		transport = load("res://core/regional_transport.gd").new(self, game)
+
+
+func _exit_tree() -> void:
+	if home_resident != null:
+		home_resident.restore()
+	if taxi != null:
+		taxi.dispose()
+	if transport != null:
+		transport.dispose()
+
+
+func update(delta: float) -> void:
+	mayor.advance(delta, DisplayServer.window_is_focused())
+	leisure.advance(delta)
+	if transport != null:
+		transport.advance()
+	taxi.update()
+	tick += delta
+	if tick < 0.15:
+		return
+	tick = 0.0
+	home_resident.update(game, friday, regions)
+	if not friday.room.is_empty():
+		_update_guest_visit()
+		return
+	regions.follow(game.player.position)
+	_update_guest_visit()
+	regions.set_hour(float(game.minutes) / 60.0)
+	venues.update()
+	_update_house()
+	_run_task()
+	_run_search()
+	_mark_expired_promises()
+
+
+func in_transit() -> bool:
+	return (transport != null and transport.riding()) or (taxi != null and taxi.riding())
+
+
+func spot() -> String:
+	if taxi.riding():
+		return "exit_taxi"
+	if in_transit():
+		return "exit_transit"
+	if leisure.fishing:
+		return "fishing"
+	if not friday.room.is_empty() or game.driving:
+		return ""
+	if taxi.at_pickup():
+		return "board_taxi"
+	var guest_action := _guest_action()
+	if not guest_action.is_empty():
+		return guest_action
+	var at: Vector3 = game.player.position
+	var best := 2.4
+	var selected := ""
+	for id: String in PLACES:
+		var target := point(id)
+		if not target.is_finite() or absf(target.y - at.y) > 2.0:
+			continue
+		var distance := at.distance_to(target)
+		if distance < best:
+			selected = id
+			best = distance
+	if not selected.is_empty():
+		return selected
+	var venue := venues.nearest(at)
+	if not venue.is_empty():
+		return venue
+	if transport != null:
+		location = regions.nearest_stop(at, 3.0)
+		if not location.is_empty():
+			return "stop"
+	location = regions.home_at(at, 1.9)
+	if not location.is_empty():
+		return "home_near"
+	return ""
+
+
+func point(id: String) -> Vector3:
+	var at := regions.site(id)
+	if at.is_finite():
+		return at
+	var fallback: Vector3 = PLACES.get(id, ["", Vector3.INF])[1]
+	if fallback.is_finite():
+		fallback.y = regions.height_at(fallback.x, fallback.z)
+	return fallback
+
+
+func prompt(id: String) -> String:
+	if venues.records.has(id):
+		return venues.prompt(id)
+	if PLACES.has(id):
+		return "E   ·   " + str(PLACES[id][0])
+	match id:
+		"board_taxi":
+			return "F / E   ·   Сесть в такси"
+		"exit_taxi":
+			return "F / E   ·   Выйти" if taxi.arrived() else "Такси   ·   В пути"
+		"stop":
+			return "F / E   ·   Рейсы"
+		"exit_transit":
+			return "F / E   ·   Выйти на остановке"
+		"home_near":
+			return "E   ·   Постучать"
+		"fishing":
+			return leisure.fishing_prompt()
+		"guest_bed":
+			return "E   ·   Поспать до 08:00"
+		"guest_meal":
+			return "E   ·   Поужинать за столом"
+	return ""
+
+
+func marker() -> Dictionary:
+	var task: Dictionary = state.task
+	if not task.is_empty():
+		return {"name": str(task.label), "at": point(str(task.end))}
+	return taxi.marker()
+
+
+func interact(id: String) -> bool:
+	if venues.records.has(id):
+		return venues.panel(id)
+	if id in ["taxi_stand", "food_court", "fairground", "store", "clothing", "groceries", "pawnshop", "precinct"]:
+		return actions.panel(id)
+	match id:
+		"board_taxi":
+			taxi.board()
+		"exit_taxi":
+			taxi.leave()
+		"stop":
+			transport.panel(location)
+		"exit_transit":
+			transport.leave()
+		"fishing":
+			leisure.reel()
+		"casino":
+			leisure.casino()
+		"river_camp":
+			leisure.camp()
+		"brod_pasture":
+			_local("shepherd", "Егор с пастбища", "Гоню коров к воде. Одна всё время остаётся за кустами.", "brod_pasture", "brod_market")
+		"brod_market":
+			_local("market_trader", "Нина с рынка", "Жду накладную. Без неё ящики в павильон не пущу.", "brod_market", "brod_pasture")
+		"home_near":
+			_knock(location)
+		"guest_bed":
+			_guest_sleep()
+		"guest_meal":
+			_guest_eat()
+		"brewery_west", "brewery_east":
+			_brewery(id)
+		"kunis_hall":
+			_mayor()
+		"liquor_shop":
+			_liquor()
+		"island_office":
+			_advocate()
+		_:
+			return false
+	return true
+
+
+func start_taxi() -> void:
+	if not state.task.is_empty():
+		return
+	state.task = {"kind": "taxi", "end": "brod_market", "label": "Довези пассажира до рынка",
+		"serial": int(friday.absolute_minute)}
+	game.car.position = Vector3(8, 0.02, 36)
+	game.hud.message("Пассажир у машины. Сядь за руль и езжай к рынку.")
+	game._save()
+
+
+func start_favor() -> void:
+	if not state.task.is_empty():
+		return
+	state.task = {"kind": "favor", "end": "store", "label": "Отнеси коробку к лавке",
+		"serial": int(friday.absolute_minute)}
+	game.player.visual.call("hold", "jacket")
+	game.hud.message("Лёха передал коробку. Отнеси её к продуктовому.")
+	game._save()
+
+
+func _run_task() -> void:
+	var task: Dictionary = state.task
+	if task.is_empty():
+		return
+	var at: Vector3 = game.player.position
+	var distance: float = game._flat_distance(at, point(str(task.end)))
+	if distance > 3.4:
+		return
+	var kind := str(task.kind)
+	if kind == "taxi":
+		if not game.driving:
+			return
+		actions.taxi_finished("taxi-%s" % task.serial)
+	elif kind == "favor":
+		actions.favor_finished("favor-%s" % task.serial)
+	else:
+		var id := str(task.person)
+		var promise: Dictionary = state.promises.get(id, {})
+		if not promise.is_empty() and promise.status == "open":
+			promise.status = "done"
+			friday.campaign.ledger.transfer("jobs", "hero", 180, "neighbor_help")
+			friday.population.observe("promised_help_delivered", str(task.end), int(friday.absolute_minute), [id])
+			game.hud.message("Груз приняли. За помощь заплатили 180 ₽.")
+	state.task = {}
+	game._save()
+
+
+func _local(id: String, name: String, line: String, origin: String, destination: String) -> void:
+	var known: Dictionary = state.promises.get(id, {})
+	var rows := [["Закончить разговор", game._close]]
+	if known.is_empty():
+		rows.insert(0, ["Предложить помочь за 180 ₽", _promise.bind(id, origin, destination)])
+	elif known.status == "done":
+		line = "Ты обещанное принёс. Теперь у меня всё на месте."
+	elif known.status == "broken":
+		line = "Ждал до закрытия. Больше сам с делами разберусь."
+	game._open("local", "СОЛНЕЧНЫЙ БРОД", name,
+		friday.hygiene.social_line(line, "Говори коротко. Проветрись сначала."), rows)
+
+
+func _promise(id: String, origin: String, destination: String) -> void:
+	if not state.task.is_empty():
+		game.hud.message("Сначала закончи прежнее дело.")
+		return
+	state.promises[id] = {"status": "open", "origin": origin, "end": destination,
+		"due": int(friday.absolute_minute) + 80}
+	state.task = {"kind": "promise", "end": destination, "label": "Доставь обещанное", "person": id}
+	game._close()
+	game._save()
+
+
+func _mark_expired_promises() -> void:
+	for id: String in state.promises:
+		var promise: Dictionary = state.promises[id]
+		if promise.status != "open" or int(friday.absolute_minute) <= int(promise.due):
+			continue
+		promise.status = "broken"
+		friday.campaign.record_distrust(id, "Дал слово и не принёс обещанное.", "witness")
+		var rep := Reputation.new(shared)
+		rep.record("brod", "market", id, "broken_promise", "promise-" + id)
+		if state.task.get("person", "") == id:
+			state.task = {}
+		game.hud.message("Тебя ждали до закрытия.")
+		game._save()
+
+
+func _knock(home_id: String) -> void:
+	var house: Dictionary = friday.population.homes.get(home_id, {})
+	var occupants: Array = house.get("residents", house.get("people", []))
+	var person: Dictionary = {}
+	var minute := int(friday.absolute_minute)
+	for id: String in occupants:
+		if friday.population.at(minute, id).get("activity") == "home":
+			person = friday.population.people[id]
+			break
+	var title := str(house.get("address", "%s, %d" % [str(house.get("street", "Лесная")), int(house.get("number", 1))]))
+	if person.is_empty():
+		game._open("knock", "ПОДЪЕЗД", title, "За дверью тихо. Хозяев сейчас нет.", [["Отойти", game._close]])
+		return
+	var greeting := "Из-за двери слышно: «Кто там?»"
+	if str(person.id) == "sanya":
+		game.sound.speak("guest_sanya_hello")
+		greeting = "А, это ты. Слышно меня? Звонок опять заело."
+	var rows := [["Спросить, куда он собирается", _home_conversation.bind(person)], ["Отойти", game._close]]
+	var scene := Homes.find(regions, home_id)
+	if is_instance_valid(scene):
+		scene.call("knock")
+		scene.call("set_world_minute", minute, true, true)
+		rows.insert(1, ["Попроситься на ночлег", _guest_request.bind(person, home_id, scene)])
+		if not state.visited.has("helped-" + str(person.id)):
+			rows.insert(1, ["Помочь с покупками  ·  90 ₽", _guest_groceries.bind(person, home_id)])
+	game._open("knock", title, str(person.name), greeting, rows)
+
+
+func _home_conversation(person: Dictionary) -> void:
+	var current: Dictionary = friday.population.at(int(friday.absolute_minute), str(person.id))
+	var line := "Сейчас я дома. Потом пойду на работу. Дело на сегодня — %s." % str(person.get("concern", current.get("place", "смена"))).to_lower()
+	game._open("neighbor", str(person.address), str(person.name),
+		friday.hygiene.social_line(line, "Зайди потом, ладно?"), [["Попрощаться", game._close]])
+
+
+func _update_house() -> void:
+	var now := int(friday.absolute_minute)
+	if _house_light_minute == now:
+		return
+	_house_light_minute = now
+	# The group contains only instantiated authored houses in streamed cells.
+	for house in get_tree().get_nodes_in_group(Homes.GROUP):
+		if not regions.is_ancestor_of(house):
+			continue
+		var occupants: Array = friday.population.homes.get(str(house.home_id), {}).get("residents", [])
+		var occupied := false
+		for person: String in occupants:
+			if friday.population.at(now, person).get("activity") == "home":
+				occupied = true
+				break
+		house.call("set_world_minute", now, occupied, true)
+
+
+func _guest_groceries(person: Dictionary, home_id: String) -> void:
+	var id := str(person.id)
+	if state.visited.has("helped-" + id):
+		return
+	if not friday.campaign.ledger.transfer("hero", id, 90, "family_groceries"):
+		game.hud.message("На покупки нужно 90 ₽.")
+	else:
+		var relations: Dictionary = shared.get_or_add("relations", {})
+		var relation: Dictionary = relations.get_or_add(id, {"trust": 0, "resentment": 0, "fear": 0, "obligation": 0})
+		relation.trust += 13
+		state.visited["helped-" + id] = true
+		friday.population.observe("groceries_help", home_id, int(friday.absolute_minute), [id])
+		game.hud.message("%s запомнил помощь с покупками." % str(person.name))
+	game._save()
+	_knock(home_id)
+
+
+func _guest_request(person: Dictionary, home_id: String, house: Node3D) -> void:
+	var id := str(person.id)
+	var now := int(friday.absolute_minute)
+	var hour := posmod(now, 1440)
+	var relations: Dictionary = shared.get("relations", {})
+	var local_trust := int(relations.get(id, {}).get("trust", 0))
+	var shared_experience := int(friday.week.state.trust.get(id, 0))
+	var distrusted: bool = shared.get("personal_distrust", {}).has(id) or friday.campaign.progress.distrust.has(id)
+	var trusted_here := local_trust + shared_experience >= 12 and not distrusted
+	var after_shift := hour >= 18 * 60 or hour < 5 * 60
+	var present: bool = friday.population.at(now, id).get("activity") == "home"
+	var until := now - hour + 480 + (1440 if hour >= 480 else 0)
+	var visit: Dictionary = state.get("guest_visit", {})
+	var same: bool = not visit.is_empty() and visit.get("address", "") == home_id and visit.get("until", -1) == until
+	var last: Dictionary = state.get("guest_nights", {})
+	if same:
+		game.hud.message("Уже договорились. Заходи, до восьми утра.")
+	elif int(last.get(home_id, -1)) == until:
+		if id == "sanya":
+			game.sound.speak("guest_sanya_no")
+			game.hud.message("Санёк: «Не сегодня, брат. Давай как-нибудь в другой раз». На эту ночь уже попрощались.")
+		else:
+			game.hud.message("На сегодня попрощались. Загляни в другой вечер.")
+	elif trusted_here and present and after_shift and is_instance_valid(house):
+		_end_guest_visit()
+		last = state.get_or_add("guest_nights", {})
+		for old_home in last.keys():
+			if int(last[old_home]) <= now:
+				last.erase(old_home)
+		last[home_id] = until
+		state.guest_visit = {"address": home_id, "host": id, "until": until,
+			"entered": false, "meal": false, "slept": false}
+		guest_house = house
+		if _closing_guest_house == house:
+			_closing_guest_house = null
+		house.call("set_door_open", true)
+		if id == "sanya":
+			game.sound.speak("guest_sanya_yes")
+			game.hud.message("Санёк: «Разувайся. Тапки под батареей, самые тёплые твои». Ночлег до 08:00.")
+		else:
+			game.hud.message("%s: «Ужин на столе, ложись на диван. До восьми»." % str(person.name))
+	else:
+		if id == "sanya":
+			game.sound.speak("guest_sanya_no")
+			game.hud.message("Санёк: «Не сегодня, брат. Давай как-нибудь в другой раз».")
+		else:
+			game.hud.message("%s: «Сегодня не выйдет. Давай в другой раз»." % str(person.name))
+	game._close()
+	game._save()
+
+
+func _end_guest_visit() -> void:
+	state.erase("guest_visit")
+	if is_instance_valid(guest_house) and not guest_house.call("set_door_open", false):
+		_closing_guest_house = guest_house
+	guest_house = null
+
+
+func _update_guest_visit() -> void:
+	if is_instance_valid(_closing_guest_house) and _closing_guest_house.call("set_door_open", false):
+		_closing_guest_house = null
+	var visit: Dictionary = state.get("guest_visit", {})
+	if visit.is_empty():
+		return
+	var address: String = visit.address
+	var now := int(friday.absolute_minute)
+	var player_at: Vector3 = game.player.global_position
+	var approach := regions.home(address)
+	if now >= int(visit.until) or not friday.room.is_empty() or game.driving or in_transit() or player_at.distance_to(approach) > 13.0:
+		_end_guest_visit()
+		game._save()
+		return
+	if not is_instance_valid(guest_house):
+		guest_house = Homes.find(regions, address)
+		if is_instance_valid(guest_house):
+			guest_house.call("set_door_open", true)
+	if not is_instance_valid(guest_house):
+		return
+	var local := guest_house.to_local(player_at)
+	var inside := absf(local.x) < 3.07 and local.z > -3.54 and local.z < 3.46
+	if inside:
+		visit.entered = true
+	elif bool(visit.entered) and (local.z > 3.96 or absf(local.x) > 3.40 or local.z < -3.82):
+		_end_guest_visit()
+		game._save()
+
+
+func _guest_action() -> String:
+	if not is_instance_valid(guest_house):
+		return ""
+	var visit: Dictionary = state.get("guest_visit", {})
+	if visit.is_empty() or int(friday.absolute_minute) >= int(visit.until) or not friday.room.is_empty() or game.driving or in_transit():
+		return ""
+	var player_at: Vector3 = game.player.global_position
+	var local := guest_house.to_local(player_at)
+	if absf(local.x) >= 3.07 or local.z < -3.54 or local.z > 3.46 or absf(local.y) > 2.0:
+		return ""
+	var table: Vector3 = guest_house.call("activity_anchor", &"eat")
+	var bed: Vector3 = guest_house.call("activity_anchor", &"sleep")
+	var table_dist := player_at.distance_to(table)
+	var bed_dist := player_at.distance_to(bed)
+	var meal_available: bool = not visit.meal and int(state.get("guest_meal_until", -1)) != int(visit.until)
+	if meal_available and table_dist < 1.35 and (table_dist < bed_dist or bool(visit.slept)):
+		return "guest_meal"
+	if not visit.slept and bed_dist < 1.45:
+		return "guest_bed"
+	return ""
+
+
+func _guest_eat() -> void:
+	if _guest_action() != "guest_meal":
+		return
+	if friday.week.satiety() >= 1.0:
+		game.hud.message("Ты сыт. Хозяин оставил твою тарелку на столе.")
+		return
+	if not friday.week.eat("meal"):
+		return
+	var visit: Dictionary = state.guest_visit
+	visit.meal = true
+	state.guest_meal_until = int(visit.until)
+	var line := "Поужинал у знакомого."
+	if str(visit.host) == "sanya":
+		game.sound.speak("guest_sanya_meal")
+		line = "Санёк: «Бери ложку. Картошка вчерашняя, зато лук сегодняшний»."
+	game.hud.message("%s Сытость %d%%." % [line, roundi(friday.week.satiety() * 100)])
+	game._save()
+
+
+func _guest_sleep() -> void:
+	if _guest_action() != "guest_bed":
+		return
+	var visit: Dictionary = state.guest_visit
+	visit.slept = true
+	var morning := int(visit.until)
+	_end_guest_visit()
+	friday.absolute_minute = float(morning)
+	friday.advance(0.0)
+	game.hud.message("08:00. Проснулся на диване. Хозяин собирается по делам.")
+	game._close()
+	game._save()
+
+
+func _brewery(id: String) -> void:
+	var key := "old_brewery" if id == "brewery_west" else "pier_brewery"
+	mayor.visit_brewery(key)
+	mayor.verify_brewery(key)
+	game._open("brewery", "ПУЗЫРЧАТЫЙ КОНЬ", str(PLACES[id][0]),
+		"За воротами грузят ящики для алкомаркетов Куниса. Машины идут по разным маршрутам.",
+		[["Отойти от ворот", game._close]])
+	game._save()
+
+
+func _mayor() -> void:
+	var response := mayor.offer()
+	var rows := [["Уйти", game._close]]
+	if response.phase == "open":
+		rows.insert(0, ["Принять сделку", _mayor_choice.bind("accept")])
+	elif response.phase == "accepted":
+		rows.insert(0, ["Сдать бумаги и оставить мэра с его сделкой", _mayor_choice.bind("betray")])
+		rows.insert(0, ["Выполнить обещание", _mayor_choice.bind("honor")])
+	game._open("mayor", "МЭРИЯ КУНИСА", "Мэр", str(response.line), rows)
+
+
+func _mayor_choice(choice: String) -> void:
+	var changed: bool = mayor.accept_deal() if choice == "accept" else mayor.resolve(choice)
+	game.hud.message("Разговор записан в Чёртофон." if changed else "Мэр ещё не готов к этому разговору.")
+	game._save()
+	_mayor()
+
+
+func _liquor() -> void:
+	game._open("liquor", "КУНИС", "Алкомаркет",
+		"На полках только «Пузырчатый конь». У кассы коробки со второй пивоварни.",
+		[["Бутылка по кассе", _bottle], ["Уйти", game._close]])
+
+
+func _bottle() -> void:
+	if mayor.buy_regulated("liquor_shop", "beer"):
+		friday.hygiene.apply("drink")
+		game.hud.message("Бутылку пробили на кассе.")
+	else:
+		game.hud.message("Кассир не принял оплату.")
+	game._close()
+	game._save()
+
+
+func _advocate() -> void:
+	game._open("lawyer", "ОСТРОВ АДВОКАТУРЫ", "Договоры",
+		"Я могу принять личные банковские договоры героя. У матери, у соседей и в «БыстроГроше» свои бумаги.",
+		[["Показать документы", _discharge], ["Уйти", game._close]])
+
+
+func _discharge() -> void:
+	var ids: Array[String] = friday.campaign.ledger.discharge_personal_bank(int(friday.absolute_minute))
+	game.hud.message("Договоров списано: %d." % ids.size() if not ids.is_empty() else "Подходящих договоров нет.")
+	game._close()
+	game._save()
+
+
+func _run_search() -> void:
+	var plans: Array[Dictionary] = friday.phone.searches()
+	var plan: Dictionary = {}
+	for candidate in plans:
+		if candidate.get("phase") in ["en_route", "checking"] and not str(candidate.get("place", "")).is_empty():
+			plan = candidate
+			break
+	if plan.is_empty():
+		if is_instance_valid(searching):
+			searching.queue_free()
+		searching = null
+		search_status = ""
+		return
+	var name := str(plan.get("creditor", ""))
+	var place: String = plan.place
+	var place_at := _address_point(place)
+	if not place_at.is_finite():
+		return
+	var resident: Dictionary = friday.population.people.get(name, {})
+	var origin := regions.home(str(resident.get("home_id", "")))
+	if not origin.is_finite():
+		origin = _address_point(str({"olya": "club", "tolya": "office", "lida": "do_poluchki"}.get(name, "taxi_stand")))
+	var elapsed := float(friday.absolute_minute) - float(plan.get("started", friday.absolute_minute))
+	var progress := clampf(elapsed / 25.0, 0.0, 1.0)
+	var drift := Vector3(sin(float(friday.absolute_minute) * 0.18), 0, cos(float(friday.absolute_minute) * 0.18)) * 3.2
+	var goal := origin.lerp(place_at + drift, progress)
+	goal.y = regions.height_at(goal.x, goal.z)
+	if not is_instance_valid(searching) or search_id != name:
+		if is_instance_valid(searching):
+			searching.queue_free()
+		search_id = name
+		searching = game._actor("olya" if name == "olya" else "mikhail", self, goal, 0)
+		search_clock = 0.0
+	var seen_at: Vector3 = game.player.position
+	var travel := goal - searching.position
+	searching.position = searching.position.move_toward(goal, 0.42)
+	if travel.length_squared() > 0.08:
+		searching.rotation.y = lerp_angle(searching.rotation.y, atan2(-travel.x, -travel.z), 0.55)
+	searching.call("pose", 2.4, false, 0.15)
+	var from := searching.position + Vector3.UP * 1.55
+	var target := seen_at + Vector3.UP * (0.90 if game.player.crouched else 1.48)
+	var ray := PhysicsRayQueryParameters3D.create(from, target, 1)
+	var clear: bool = game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+	var light := clampf(sin((float(game.minutes) / 60.0 - 6.0) * TAU / 24.0) + 0.38, 0.1, 1.0)
+	var result := Perception.evaluate(from, -searching.basis.z, target, -game.player.visual.basis.z,
+		light, clear, game.player.crouched, true, search_clock)
+	search_clock = 0.0 if result == "hidden" else search_clock + 0.15
+	if result != search_status:
+		search_status = result
+		if result != "hidden":
+			game.hud.message("Кредитор узнал тебя." if result == "recognized" else "Кредитор заметил движение.")
+		if result == "recognized":
+			friday.phone.remember_where(name, place, name, "last_seen")
+
+
+func _address_point(address: String) -> Vector3:
+	match address:
+		"home", "office", "club":
+			return friday.rooms.door(address)
+		"do_poluchki":
+			return game.DOOR + Vector3(0, 0, 1.8)
+	var home := regions.home(address)
+	if home.is_finite():
+		return home
+	var station := regions.stop(address)
+	return station if station.is_finite() else point(address)
+
+
+func map(creditors := false) -> void:
+	var red_ids := {}
+	var reputation := Reputation.new(shared)
+	for entry: Dictionary in reputation.map():
+		red_ids[entry.id] = entry.status == "red"
+	var labels := []
+	var debts := []
+	if creditors:
+		for entry: Dictionary in friday.phone.registry():
+			if int(entry.amount) <= 0:
+				continue
+			var at := _address_point(str(entry.meeting))
+			if not at.is_finite():
+				var resident: Dictionary = friday.population.people.get(entry.creditor, {})
+				at = regions.home(str(resident.get("home_id", "")))
+			var summary := "%s · %d ₽ · %s" % [str(entry.name), int(entry.amount), friday._deadline(int(entry.due))]
+			if at.is_finite():
+				debts.append({"uv": Atlas.normalized(Vector2(at.x, at.z))})
+				labels.append("%d  %s" % [debts.size(), summary])
+			else:
+				labels.append(summary + " · без записанного адреса")
+	var caption := String("\n").join(labels) if creditors else "Выбери поселение, чтобы посмотреть адреса и отметки."
+	game._open("atlas", "ЧЁРТОФОН", "Кому должен" if creditors else "Карта региона",
+		caption, [["В телефон", game._phone]])
+	game.hud.add_panel_content(MapView.new(regions.map_data(), red_ids, debts, game._reputation_places))

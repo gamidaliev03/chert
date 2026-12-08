@@ -7,6 +7,7 @@ const STREET_END := 207.0
 var speed := 0.0
 var sign_z := 1.0
 var wheels: Array[Node3D] = []
+var collision_speed := 0.0
 
 
 func _ready() -> void:
@@ -34,6 +35,30 @@ func drive(delta: float) -> void:
 		wheel.rotate_object_local(Vector3.RIGHT, -distance / 0.28)
 	if next_z < START.z or next_z > STREET_END:
 		speed = 0.0
+
+
+func drive_region(delta: float) -> void:
+	var throttle := Input.get_axis("move_back", "move_forward")
+	var target := throttle * (18.0 if throttle > 0.0 else 7.0)
+	speed = move_toward(speed, target, (8.0 if throttle != 0.0 else 10.0) * delta)
+	var steering := Input.get_axis("move_right", "move_left")
+	rotation.y += steering * clampf(speed / 4.5, -1.0, 1.0) * delta * 1.18
+	var motion := -basis.z * (speed * delta)
+	var at := position + motion
+	var floor_ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at - Vector3.UP * 2.1, 1)
+	var ground := get_world_3d().direct_space_state.intersect_ray(floor_ray)
+	var nose := position + Vector3.UP * 0.6
+	var wall_ray := PhysicsRayQueryParameters3D.create(nose, nose + motion + motion.normalized() * 1.10, 1)
+	var wall := get_world_3d().direct_space_state.intersect_ray(wall_ray)
+	if ground.is_empty() or not wall.is_empty():
+		collision_speed = absf(speed) if not wall.is_empty() else 0.0
+		speed = 0.0
+		return
+	collision_speed = 0.0
+	at.y = ground.position.y + 0.012
+	position = at
+	for wheel in wheels:
+		wheel.rotate_object_local(Vector3.RIGHT, -speed * delta / 0.28)
 
 
 func face_destination() -> void:

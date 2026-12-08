@@ -1,0 +1,30 @@
+[gd_scene load_steps=8 format=3]
+[ext_resource type="PackedScene" path="res://art/canon_grove/pine.glb" id="1"]
+[ext_resource type="Material" path="res://art/canon_grove/pine_foliage.tres" id="2"]
+[ext_resource type="Shader" path="res://art/canon_grove/distant.gdshader" id="3"]
+[ext_resource type="Texture2D" path="res://art/canon_grove/pine_far.png" id="4"]
+[sub_resource type="ShaderMaterial" id="FarMaterial"]
+shader = ExtResource("3")
+shader_parameter/atlas = ExtResource("4")
+[sub_resource type="QuadMesh" id="FarQuad"]
+material = SubResource("FarMaterial")
+size = Vector2(16.8, 16.8)
+[sub_resource type="CylinderShape3D" id="TrunkSolid"]
+radius = 0.27
+height = 4.0
+[node name="Pine" instance=ExtResource("1")]
+[node name="pine_wood" parent="." index="0"]
+visibility_range_end = 48.0
+[node name="pine_foliage" parent="." index="1"]
+material_override = ExtResource("2")
+visibility_range_end = 48.0
+[node name="DistantCanopy" type="MeshInstance3D" parent="."]
+position = Vector3(0, 8.4, 0)
+mesh = SubResource("FarQuad")
+cast_shadow = 0
+visibility_range_begin = 48.0
+extra_cull_margin = 2.0
+[node name="TrunkBody" type="StaticBody3D" parent="."]
+[node name="Collider" type="CollisionShape3D" parent="TrunkBody"]
+position = Vector3(-0.12, 2.0, 0)
+shape = SubResource("TrunkSolid")

@@ -1,0 +1,118 @@
+extends RefCounted
+
+const Ledger := preload("res://sim/ledger.gd")
+const DAY := 1440
+
+var data: Dictionary
+var catalog: Dictionary = {}
+var ledger: Ledger
+
+
+func _init(shared: Dictionary, venues: Array) -> void:
+	data = shared.get_or_add("trade", {"orders": {}, "serial": 0, "quotes": {}, "memo": {}})
+	ledger = Ledger.new(shared)
+	for entry: Dictionary in venues:
+		if _valid(entry):
+			var record := entry.duplicate(true)
+			var days: Array = record.get("days", [])
+			record.days = days.map(func(day: Variant) -> int: return int(day))
+			catalog[entry.id] = record
+
+
+func description(id: String, minute: int) -> Dictionary:
+	if not catalog.has(id):
+		return {}
+	var venue: Dictionary = catalog[id]
+	var open_minute := _minutes(venue.open)
+	var close_minute := _minutes(venue.close)
+	var opened := is_open(id, minute)
+	var from_start := posmod(minute - open_minute, DAY)
+	var staff: Array = venue.get("staff", [])
+	var shift := mini(staff.size() - 1, floori(float(from_start) / maxi(1, int(venue.get("shift_minutes", 480)))))
+	return {
+		"id": id, "name": venue.name, "settlement": venue.settlement, "open": opened,
+		"hours": "%s–%s" % [venue.open, venue.close],
+		"staff": str(staff[shift]) if opened and shift >= 0 else "",
+		"next": minute + (posmod(close_minute - minute - 1, DAY) + 1 if opened else posmod(open_minute - minute, DAY)),
+	}
+
+
+func is_open(id: String, minute: int) -> bool:
+	if not catalog.has(id):
+		return false
+	var venue: Dictionary = catalog[id]
+	var open_minute := _minutes(venue.open)
+	var duration := posmod(_minutes(venue.close) - open_minute, DAY)
+	if duration != 0 and posmod(minute - open_minute, DAY) >= duration:
+		return false
+	var weekday := 1 + posmod(4 + floori(float(minute - open_minute) / DAY), 7)
+	var operating_days: Array = venue.get("days", [])
+	if not operating_days.is_empty() and weekday not in operating_days:
+		return false
+	var seasons: Array = venue.get("seasons", [])
+	if seasons.is_empty() or "all" in seasons:
+		return true
+	var season_day := posmod(floori(float(minute - open_minute) / DAY), 32)
+	var available := ["summer", "autumn", "winter", "spring"]
+	var season: String = available[floori(float(season_day) / 8.0)]
+	return season in seasons or (season == "autumn" and season_day < 12 and "early_autumn" in seasons) \
+		or (season == "spring" and season_day >= 28 and "late_spring" in seasons)
+
+
+func quote(id: String, item: String, minute: int) -> Dictionary:
+	if not catalog.has(id):
+		return {}
+	var venue: Dictionary = catalog[id]
+	for offer: Dictionary in venue.menu:
+		if offer.id != item:
+			continue
+		var local_day := floori(float(minute - _minutes(venue.open)) / DAY)
+		var code := "%s:%s:%d" % [id, item, local_day]
+		var price := int(data.quotes.get(code, -1))
+		if price < 0:
+			var range_rubles := maxi(0, int(offer.get("variation", 0)))
+			var change := posmod(code.hash(), range_rubles * 2 + 1) - range_rubles
+			price = maxi(0, int(offer.price) + change)
+			data.quotes[code] = price
+		return {"price": price, "code": code, "item": item, "venue": id, "name": offer.name,
+			"open": is_open(id, minute), "minutes": int(offer.get("minutes", 0))}
+	return {}
+
+
+func buy(id: String, item: String, expected: int, minute: int) -> String:
+	var offer := quote(id, item, minute)
+	if offer.is_empty() or not offer.open or int(offer.price) != expected:
+		return ""
+	var serial := int(data.serial) + 1
+	var order_id := "%s:%d" % [id, serial]
+	if expected > 0 and not ledger.transfer("hero", id, expected, order_id):
+		return ""
+	data.serial = serial
+	var shift := description(id, minute)
+	data.orders[order_id] = {"id": order_id, "venue": id, "item": item, "name": offer.name,
+		"price": expected, "staff": shift.staff, "due": minute + int(offer.minutes),
+		"issued": minute, "taken": false}
+	var history: Array = data.memo.get_or_add(id, [])
+	history.append({"kind": "paid", "minute": minute, "id": order_id, "staff": shift.staff})
+	return order_id
+
+
+func collect(id: String, minute: int) -> Dictionary:
+	var order: Dictionary = data.orders.get(id, {})
+	if order.is_empty() or order.taken or minute < int(order.due):
+		return {}
+	order.taken = true
+	var history: Array = data.memo[order.venue]
+	history.append({"kind": "served", "minute": minute, "id": id, "staff": order.staff})
+	return order.duplicate(true)
+
+
+func _valid(entry: Dictionary) -> bool:
+	return entry.has_all(["id", "settlement", "name", "open", "close", "menu"]) and entry.menu is Array
+
+
+func _minutes(time: String) -> int:
+	var fields := time.split(":")
+	if fields.size() != 2:
+		return 0
+	return posmod(fields[0].to_int() * 60 + fields[1].to_int(), DAY)

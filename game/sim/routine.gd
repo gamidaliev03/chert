@@ -1,0 +1,112 @@
+extends RefCounted
+
+const Ledger := preload("res://sim/ledger.gd")
+const BAILIFF_THRESHOLD := 1000000
+const DAY := 1440
+const VISIT_START := 18 * 60
+const VISIT_DURATION := 120
+
+var state: Dictionary
+var body: Dictionary
+var ledger: Ledger
+
+
+func _init(shared: Dictionary) -> void:
+	state = shared
+	ledger = Ledger.new(state)
+	body = state.get_or_add("routine", {
+		"skin": 0.0, "clothes": 0.0, "mouth": 0.0, "alcohol": 0.0,
+		"minute": int(state.get("minute", 480)), "visit": {}, "visits": [],
+	})
+
+
+func advance(minute: int, exertion := 0.0) -> void:
+	var elapsed := maxf(float(minute - int(body.minute)), 0.0)
+	if elapsed > 0.0:
+		body.minute = minute
+		body.skin = minf(100.0, float(body.skin) + elapsed * (0.044 + clampf(exertion, 0.0, 1.0) * 0.06))
+		body.clothes = minf(100.0, float(body.clothes) + elapsed * 0.028)
+		body.mouth = minf(100.0, float(body.mouth) + elapsed * 0.063)
+		body.alcohol = maxf(0.0, float(body.alcohol) - elapsed * 0.18)
+	var visit: Dictionary = body.visit
+	if not visit.is_empty() and not visit.get("checked", false) and minute >= int(visit.until):
+		visit.checked = true
+		visit.status = "missed"
+		body.visits.append(visit.duplicate())
+	if ledger.liability(minute) <= BAILIFF_THRESHOLD or not _can_schedule(minute):
+		return
+	var from := floori(float(minute) / DAY) * DAY + VISIT_START
+	if minute >= from:
+		from += DAY
+	body.visit = {"from": from, "until": from + VISIT_DURATION, "checked": false, "status": "scheduled"}
+
+
+func apply(action: String) -> bool:
+	match action:
+		"shower":
+			body.skin = 0.0
+		"clothes":
+			body.clothes = 0.0
+		"brush":
+			body.mouth = 0.0
+		"drink":
+			body.alcohol = minf(100.0, float(body.alcohol) + 35.0)
+		_:
+			return false
+	return true
+
+
+func scent() -> float:
+	return maxf(maxf(float(body.skin) * 0.75 + float(body.clothes) * 0.25, float(body.mouth)), float(body.alcohol))
+
+
+func refuses_credit() -> bool:
+	return scent() >= 68.0
+
+
+func social_line(text: String, short: String) -> String:
+	return short if scent() >= 48.0 else text
+
+
+func phone_line() -> String:
+	var body_line := "Пот %d%% · Одежда %d%% · Дыхание %d%% · Перегар %d%%" % [
+		int(body.skin), int(body.clothes), int(body.mouth), int(body.alcohol),
+	]
+	var visit: Dictionary = body.visit
+	if not visit.is_empty() and not visit.get("checked", false):
+		body_line += "\nВизит приставов · день %d, 18:00–20:00." % (int(visit.from) / DAY + 1)
+	return body_line
+
+
+func home_arrival(minute: int) -> Dictionary:
+	advance(minute)
+	var visit: Dictionary = body.visit
+	if visit.is_empty() or visit.checked or minute < int(visit.from) or minute >= int(visit.until):
+		return {}
+	var total := ledger.liability(minute)
+	visit.checked = true
+	visit.debt_at_door = total
+	visit.status = "caught" if total > BAILIFF_THRESHOLD else "cancelled"
+	visit.enforced = 0
+	if visit.status == "caught":
+		visit.enforced = _collect(mini(total - BAILIFF_THRESHOLD, ledger.balance("hero")), minute)
+	body.visits.append(visit.duplicate())
+	return visit.duplicate()
+
+
+func _can_schedule(minute: int) -> bool:
+	var visit: Dictionary = body.visit
+	if visit.is_empty():
+		return true
+	return bool(visit.checked) and minute >= int(visit.until) + 2 * DAY
+
+
+func _collect(budget: int, minute: int) -> int:
+	var collected := 0
+	for contract: Dictionary in state.contracts.values():
+		if contract.borrower != "hero" or minute <= int(contract.due):
+			continue
+		collected += ledger.repay(str(contract.id), "hero", budget - collected, minute)
+		if collected >= budget:
+			break
+	return collected

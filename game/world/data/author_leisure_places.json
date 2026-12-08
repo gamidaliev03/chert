@@ -1,0 +1,2739 @@
+{
+  "schema_version": 1,
+  "schedule_semantics": "Дни ISO 1–7 от понедельника до воскресенья относятся к началу смены. Интервал полуоткрытый. При closes_minute <= opens_minute смена заканчивается на следующие сутки. seasons=all разрешает любой сезон. late_spring и early_autumn — тёплые части соответствующего игрового сезона. Цена входа за одно занятие в игровых рублях, 0 означает бесплатное посещение.",
+  "integration": "Для каждой записи назначить отдельный физический адрес или площадку и конкретного постоянного жителя по host_role. Привязку venue_id → person_id сохранить один раз в партии. Запись не резервирует координаты и не является признаком готовой сцены. В выходной NPC следует личному графику; ночную смену проверить также после полуночи.",
+  "places": [
+    {
+      "id": "leisure_brod_polnoch",
+      "name": "Полночь",
+      "settlement_id": "brod",
+      "kind": "nightclub",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1140,
+        "closes_minute": 180,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 350,
+      "host_role": "гардеробщица",
+      "player_activity": "Сдать куртку по номерку и пригласить знакомого на медленный танец.",
+      "npc_consequence": "Гардеробщица узнаёт посетителя, который забрал чужую куртку, и при следующем входе зовёт хозяина."
+    },
+    {
+      "id": "leisure_brod_podval",
+      "name": "Штанга у котельной",
+      "settlement_id": "brod",
+      "kind": "gym",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 420,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 180,
+      "host_role": "тренер",
+      "player_activity": "Подобрать вес дисков и отработать три подъёма в ритме дыхания.",
+      "npc_consequence": "Тренер записывает личный вес и предлагает тому же человеку подстраховать новичка."
+    },
+    {
+      "id": "leisure_brod_kost",
+      "name": "Кость под столом",
+      "settlement_id": "brod",
+      "kind": "board_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 900,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 80,
+      "host_role": "игротехник",
+      "player_activity": "Сыграть в короткие нарды и самому перенести фишки в дом.",
+      "npc_consequence": "Игротехник вернёт завтра незаконченную позицию, если соперник согласился ждать."
+    },
+    {
+      "id": "leisure_brod_ekran",
+      "name": "Экран над гаражами",
+      "settlement_id": "brod",
+      "kind": "cinema",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1200,
+        "closes_minute": 0,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 120,
+      "host_role": "киномеханик",
+      "player_activity": "Выбрать катушку для вечернего показа и занять свободный складной стул.",
+      "npc_consequence": "Киномеханик помнит, кто унёс стул до финальных титров."
+    },
+    {
+      "id": "leisure_brod_elochka",
+      "name": "Ёлочка на паркете",
+      "settlement_id": "brod",
+      "kind": "dance",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 100,
+      "host_role": "хореограф",
+      "player_activity": "Поймать смену такта на репетиции в старом танцзале.",
+      "npc_consequence": "Партнёр приглашает удачного ведомого на городской вечер."
+    },
+    {
+      "id": "leisure_brod_shalman",
+      "name": "Шалман у путей",
+      "settlement_id": "brod",
+      "kind": "karaoke",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 120,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 140,
+      "host_role": "ведущая",
+      "player_activity": "Допеть пропущенную строчку вместе с таксистом за соседним столом.",
+      "npc_consequence": "Ведущая записывает дуэт на следующий открытый микрофон."
+    },
+    {
+      "id": "leisure_brod_naklon",
+      "name": "Наклонная кегля",
+      "settlement_id": "brod",
+      "kind": "bowling",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 160,
+      "host_role": "дорожечник",
+      "player_activity": "Подкрутить шар на старой дорожке, которая уводит вправо.",
+      "npc_consequence": "Дорожечник прикалывает настоящий результат на доску месяца."
+    },
+    {
+      "id": "leisure_brod_siren",
+      "name": "Сиреневый пар",
+      "settlement_id": "brod",
+      "kind": "sauna",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 220,
+      "host_role": "банщик",
+      "player_activity": "Занять полок, выбрать время захода и забрать свой таз у выхода.",
+      "npc_consequence": "Банщик оставляет чистый веник тому, кто вымыл полок после компании."
+    },
+    {
+      "id": "leisure_brod_koleso",
+      "name": "Малое колесо",
+      "settlement_id": "brod",
+      "kind": "fair",
+      "schedule": {
+        "iso_weekdays": [
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 110,
+      "host_role": "смотритель аттракциона",
+      "player_activity": "Выбрать кабинку и увидеть оттуда реальный маршрут праздничного автобуса.",
+      "npc_consequence": "Смотритель удерживает следующую кабинку для человека, который позвал опоздавшего товарища."
+    },
+    {
+      "id": "leisure_brod_perron",
+      "name": "Перронный пинг-понг",
+      "settlement_id": "brod",
+      "kind": "table_tennis",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "дежурная по площадке",
+      "player_activity": "Подать так, чтобы мяч отскочил от своей половины и перелетел сетку.",
+      "npc_consequence": "Дежурная записывает выигравшую пару в очередь на реванш."
+    },
+    {
+      "id": "leisure_brod_kiosk",
+      "name": "Тёмная комната",
+      "settlement_id": "brod",
+      "kind": "photo",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 90,
+      "host_role": "фотолюбитель",
+      "player_activity": "Под увеличителем подобрать резкость и напечатать портрет кента.",
+      "npc_consequence": "Фотолюбитель отдаёт высохшую карточку герою при следующем посещении."
+    },
+    {
+      "id": "leisure_brod_klumba",
+      "name": "Клумба духового оркестра",
+      "settlement_id": "brod",
+      "kind": "concert",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "капельмейстер",
+      "player_activity": "Передать стул опоздавшему тубисту и выбрать марш из двух партитур.",
+      "npc_consequence": "Капельмейстер посвящает следующую мелодию конкретному помощнику."
+    },
+    {
+      "id": "leisure_yar_shum",
+      "name": "Шум на бревне",
+      "settlement_id": "yar",
+      "kind": "log_sport",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "мастер сплава",
+      "player_activity": "Удержаться на учебном бревне перед рыбацкой пристанью.",
+      "npc_consequence": "Мастер выдаёт сухую куртку упавшему, но запоминает её владельца."
+    },
+    {
+      "id": "leisure_yar_strem",
+      "name": "Стремнина",
+      "settlement_id": "yar",
+      "kind": "paddle",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1080,
+        "seasons": [
+          "late_spring",
+          "summer",
+          "early_autumn"
+        ]
+      },
+      "entry_rub": 180,
+      "host_role": "инструктор гребли",
+      "player_activity": "Пройти учебные ворота на плоскодонке и пришвартоваться за последним буйком.",
+      "npc_consequence": "Инструктор доверяет длинное весло тому, кто вернул оба весла."
+    },
+    {
+      "id": "leisure_yar_birka",
+      "name": "Бирка лесника",
+      "settlement_id": "yar",
+      "kind": "nature",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 360,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "экскурсовод",
+      "player_activity": "Пройти тропу и сопоставить три деревянные бирки с живыми деревьями.",
+      "npc_consequence": "Экскурсовод при встрече спросит о бирке, которую герой переставил."
+    },
+    {
+      "id": "leisure_yar_opilka",
+      "name": "Опилки на помосте",
+      "settlement_id": "yar",
+      "kind": "folk_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "судья городков",
+      "player_activity": "Выбить фигуру «письмо» с мокрого деревянного помоста.",
+      "npc_consequence": "Судья мелом рисует следующий сложный расклад победителю."
+    },
+    {
+      "id": "leisure_yar_plesk",
+      "name": "Тихий плеск",
+      "settlement_id": "yar",
+      "kind": "fishing",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 300,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 70,
+      "host_role": "организатор рыбалки",
+      "player_activity": "Принести на минутное взвешивание живого карася и выпустить его.",
+      "npc_consequence": "Организатор запомнит вес и объявит результат при закрытии."
+    },
+    {
+      "id": "leisure_yar_smola",
+      "name": "Смоляная пластинка",
+      "settlement_id": "yar",
+      "kind": "listening",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 60,
+      "host_role": "коллекционер",
+      "player_activity": "Поставить одну из местных записей лесных песен на проигрыватель.",
+      "npc_consequence": "Коллекционер разрешает выбирать вторую сторону тому, кто бережно вернул пластинку."
+    },
+    {
+      "id": "leisure_yar_karas",
+      "name": "Карась на стене",
+      "settlement_id": "yar",
+      "kind": "darts",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 90,
+      "host_role": "судья дартса",
+      "player_activity": "Закрыть секторы мишени в порядке цветов рыболовных поплавков.",
+      "npc_consequence": "Судья отдаёт мел победителю, чтобы тот подписал результат сам."
+    },
+    {
+      "id": "leisure_yar_korob",
+      "name": "Короб с секретом",
+      "settlement_id": "yar",
+      "kind": "puzzle",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 110,
+      "host_role": "столяр",
+      "player_activity": "Собрать магазинный выставочный пазл по годовым кольцам древесины.",
+      "npc_consequence": "Столяр отдаст недостающий элемент знакомому после возврата чужого резца."
+    },
+    {
+      "id": "leisure_yar_jar",
+      "name": "Ярмарка сухих трав",
+      "settlement_id": "yar",
+      "kind": "fair",
+      "schedule": {
+        "iso_weekdays": [
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 960,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "организатор ярмарки",
+      "player_activity": "Собрать по запаху букет для местного конкурса.",
+      "npc_consequence": "Организатор передаёт букет гостю с именем собравшего."
+    },
+    {
+      "id": "leisure_yar_sapog",
+      "name": "Сапог и гармошка",
+      "settlement_id": "yar",
+      "kind": "dance",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 60,
+      "host_role": "гармонист",
+      "player_activity": "Повторить прихлоп и притоп ведущей пары.",
+      "npc_consequence": "Гармонист замедляет повтор для того же новичка."
+    },
+    {
+      "id": "leisure_yar_klin",
+      "name": "Красный клин",
+      "settlement_id": "yar",
+      "kind": "theatre",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 190,
+      "host_role": "актриса",
+      "player_activity": "В провинциальном театре теней выбрать предмет для силуэта и вовремя его поднять.",
+      "npc_consequence": "Актриса приглашает зрителя за ширму после удачного эпизода."
+    },
+    {
+      "id": "leisure_yar_gvozd",
+      "name": "Гвоздь и нить",
+      "settlement_id": "yar",
+      "kind": "craft",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 95,
+      "host_role": "ведущая мастерской",
+      "player_activity": "Натянуть цветную нить по контуру рыбацкой лодки на дощечке.",
+      "npc_consequence": "Ведущая сохранит незавершённый узор до завтра."
+    },
+    {
+      "id": "leisure_plyos_konki",
+      "name": "Открытая восьмёрка",
+      "settlement_id": "plyos",
+      "kind": "skating",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1260,
+        "seasons": [
+          "winter"
+        ]
+      },
+      "entry_rub": 120,
+      "host_role": "инструктор катка",
+      "player_activity": "Прокатиться по восьмёрке, сменив ведущую ногу в центре.",
+      "npc_consequence": "Инструктор помнит, чьи коньки остались в прокате."
+    },
+    {
+      "id": "leisure_plyos_sled",
+      "name": "След за трамплином",
+      "settlement_id": "plyos",
+      "kind": "skiing",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1020,
+        "seasons": [
+          "winter"
+        ]
+      },
+      "entry_rub": 160,
+      "host_role": "лыжный тренер",
+      "player_activity": "Пройти петлю по размеченной лыжне и вернуть номер участника.",
+      "npc_consequence": "Тренер предлагает эстафету тому, кто дождался последнего лыжника."
+    },
+    {
+      "id": "leisure_plyos_kanat",
+      "name": "Верёвочный чердак",
+      "settlement_id": "plyos",
+      "kind": "climbing",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 150,
+      "host_role": "страхующий",
+      "player_activity": "На низком учебном траверсе подобрать три последовательных зацепа.",
+      "npc_consequence": "Страхующий зовёт на новую трассу после возвращения прокатной обуви."
+    },
+    {
+      "id": "leisure_plyos_ruchka",
+      "name": "Чайная у подъёмника",
+      "settlement_id": "plyos",
+      "kind": "tea",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 80,
+      "host_role": "чайный мастер",
+      "player_activity": "Отличить настой шиповника от смородинового по аромату.",
+      "npc_consequence": "Мастер заварит любимый настой гостя по памяти."
+    },
+    {
+      "id": "leisure_plyos_lager",
+      "name": "Снежная карта",
+      "settlement_id": "plyos",
+      "kind": "board_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 60,
+      "host_role": "библиотекарь",
+      "player_activity": "Разместить жетоны ночёвок на бумажной карте выдуманного похода.",
+      "npc_consequence": "Библиотекарь сохранит фотографию выигравшего маршрута."
+    },
+    {
+      "id": "leisure_plyos_kamen",
+      "name": "Скользкий камень",
+      "settlement_id": "plyos",
+      "kind": "curling",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1080,
+        "seasons": [
+          "winter"
+        ]
+      },
+      "entry_rub": 130,
+      "host_role": "судья льда",
+      "player_activity": "Остановить тренировочный камень у нарисованной мелом пуговицы.",
+      "npc_consequence": "Судья поручает измерить расстояние сопернику при спорном конце."
+    },
+    {
+      "id": "leisure_plyos_kupel",
+      "name": "Купель под лестницей",
+      "settlement_id": "plyos",
+      "kind": "sauna",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 230,
+      "host_role": "дежурный бани",
+      "player_activity": "После парной выбрать кадку и вернуться на прогретую скамью.",
+      "npc_consequence": "Дежурный бережёт занятую скамью, пока не истёк жетон."
+    },
+    {
+      "id": "leisure_plyos_gorka",
+      "name": "Укатанная горка",
+      "settlement_id": "plyos",
+      "kind": "sledding",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1080,
+        "seasons": [
+          "winter"
+        ]
+      },
+      "entry_rub": 75,
+      "host_role": "прокатчица саней",
+      "player_activity": "Съехать вдвоём на санках и вернуть их к стартовой черте.",
+      "npc_consequence": "Прокатчица делает отметку о сломанной планке конкретного полоза."
+    },
+    {
+      "id": "leisure_plyos_zvon",
+      "name": "Звон на перевале",
+      "settlement_id": "plyos",
+      "kind": "concert",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "звонарь",
+      "player_activity": "Повторить рисунок из трёх подвешенных колокольчиков.",
+      "npc_consequence": "Звонарь включает получившийся рисунок в вечерний перезвон."
+    },
+    {
+      "id": "leisure_plyos_kadr",
+      "name": "Лунный кадр",
+      "settlement_id": "plyos",
+      "kind": "photo",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 60,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 100,
+      "host_role": "фотограф",
+      "player_activity": "Снять длинную выдержку над окнами курорта со штатива.",
+      "npc_consequence": "Фотограф вывесит удачный кадр на утренней выставке."
+    },
+    {
+      "id": "leisure_plyos_veter",
+      "name": "Павильон четырёх ветров",
+      "settlement_id": "plyos",
+      "kind": "exhibit",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 70,
+      "host_role": "метеонаблюдатель",
+      "player_activity": "Повернуть учебный флюгер и сверить своё предсказание с облаками за окном.",
+      "npc_consequence": "Наблюдатель назовёт имя точного прогнозиста на завтрашней экскурсии."
+    },
+    {
+      "id": "leisure_plyos_brus",
+      "name": "Брус под лестницей",
+      "settlement_id": "plyos",
+      "kind": "gym",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 420,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 100,
+      "host_role": "инструктор",
+      "player_activity": "Сделать круг упражнений с резиновой лентой на трёх станциях.",
+      "npc_consequence": "Инструктор отдаёт освободившуюся ленту следующему участнику очереди."
+    },
+    {
+      "id": "leisure_tumannyi_log_vosk",
+      "name": "Восковая клетка",
+      "settlement_id": "tumannyi_log",
+      "kind": "chess",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 55,
+      "host_role": "часовщик",
+      "player_activity": "В блице успеть поставить вилку и переключить физические часы.",
+      "npc_consequence": "Часовщик приберегает стол тому, кто помог вернуть потерявшегося коня."
+    },
+    {
+      "id": "leisure_tumannyi_log_glina",
+      "name": "Мокрая глина",
+      "settlement_id": "tumannyi_log",
+      "kind": "pottery",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 140,
+      "host_role": "гончар",
+      "player_activity": "Выточить на круге чашку, не потеряв горловину.",
+      "npc_consequence": "Гончар возвращает эту же чашку с обжига через день."
+    },
+    {
+      "id": "leisure_tumannyi_log_motok",
+      "name": "Моток под навесом",
+      "settlement_id": "tumannyi_log",
+      "kind": "kite",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "spring",
+          "summer",
+          "autumn"
+        ]
+      },
+      "entry_rub": 90,
+      "host_role": "инструктор змеев",
+      "player_activity": "Запустить полосатого змея в разрыв между порывами ветра.",
+      "npc_consequence": "Инструктор запомнит, у кого осталась самая длинная катушка."
+    },
+    {
+      "id": "leisure_tumannyi_log_kolesiki",
+      "name": "Колёсики в депо",
+      "settlement_id": "tumannyi_log",
+      "kind": "roller",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 120,
+      "host_role": "дежурная проката",
+      "player_activity": "Прокатиться змейкой между старыми покрышками.",
+      "npc_consequence": "Дежурная ставит имя хозяина треснувшего ролика на ремонтную бирку."
+    },
+    {
+      "id": "leisure_tumannyi_log_gusli",
+      "name": "Струна на болоте",
+      "settlement_id": "tumannyi_log",
+      "kind": "concert",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 70,
+      "host_role": "музыкант",
+      "player_activity": "Настроить открытую струну по камертону перед концертом у канала.",
+      "npc_consequence": "Музыкант помнит, кому доверил настройку в прошлый раз."
+    },
+    {
+      "id": "leisure_tumannyi_log_vint",
+      "name": "Винт и шайба",
+      "settlement_id": "tumannyi_log",
+      "kind": "table_hockey",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 780,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 65,
+      "host_role": "смотритель автомата",
+      "player_activity": "Забить решающий гол в настольном хоккее короткой передачей.",
+      "npc_consequence": "Смотритель оставляет победителю медную шайбу до реванша."
+    },
+    {
+      "id": "leisure_tumannyi_log_list",
+      "name": "Оловянная печать",
+      "settlement_id": "tumannyi_log",
+      "kind": "printmaking",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 130,
+      "host_role": "печатница",
+      "player_activity": "Накатать валик и напечатать открытку с местным вагончиком.",
+      "npc_consequence": "Печатница снимает второй оттиск для того, кому его обещали."
+    },
+    {
+      "id": "leisure_tumannyi_log_lampa",
+      "name": "Лампа над сукном",
+      "settlement_id": "tumannyi_log",
+      "kind": "billiards",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 60,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 180,
+      "host_role": "маркер",
+      "player_activity": "Подготовить позиционный удар и убрать свой кий в номерную стойку.",
+      "npc_consequence": "Маркер помнит оставленный залог и владельца кия."
+    },
+    {
+      "id": "leisure_tumannyi_log_ptic",
+      "name": "Сарай птицелова",
+      "settlement_id": "tumannyi_log",
+      "kind": "birdwatch",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 300,
+        "closes_minute": 720,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "орнитолог",
+      "player_activity": "Сосчитать выпей у дальней камышовой отмели с наблюдательной полки.",
+      "npc_consequence": "Орнитолог перепроверяет редкое наблюдение у того, кто его записал."
+    },
+    {
+      "id": "leisure_tumannyi_log_disk",
+      "name": "Диск над каналом",
+      "settlement_id": "tumannyi_log",
+      "kind": "disc_sport",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "организатор лиги",
+      "player_activity": "Положить летающий диск в корзину на короткой дорожке.",
+      "npc_consequence": "Организатор отметит, чей диск достал из канавы."
+    },
+    {
+      "id": "leisure_tumannyi_log_takt",
+      "name": "Такт на трубах",
+      "settlement_id": "tumannyi_log",
+      "kind": "music",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 900,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "перкуссионист",
+      "player_activity": "Вдвоём отбить ответную фразу на музыкальной ограде.",
+      "npc_consequence": "Ведущий зовёт на открытую репетицию удачного напарника."
+    },
+    {
+      "id": "leisure_tumannyi_log_par",
+      "name": "Пар над хвоей",
+      "settlement_id": "tumannyi_log",
+      "kind": "sauna",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 190,
+      "host_role": "банщица",
+      "player_activity": "Выбрать аромат растительного настоя в парной у канала.",
+      "npc_consequence": "Банщица запомнит, с кем герой делил заказанный час."
+    },
+    {
+      "id": "leisure_bereg_vecher",
+      "name": "За занавесом",
+      "settlement_id": "bereg",
+      "kind": "adult_cabaret",
+      "schedule": {
+        "iso_weekdays": [
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1200,
+        "closes_minute": 240,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 450,
+      "host_role": "администратор кабаре",
+      "player_activity": "Занять стол для взрослых гостей и заказать музыкальный номер на малой сцене.",
+      "npc_consequence": "Администратор относит счёт тому, кто согласился его закрыть."
+    },
+    {
+      "id": "leisure_bereg_surf",
+      "name": "Пенный гребень",
+      "settlement_id": "bereg",
+      "kind": "surf",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1080,
+        "seasons": [
+          "summer"
+        ]
+      },
+      "entry_rub": 240,
+      "host_role": "инструктор досок",
+      "player_activity": "Удержать стойку на учебной доске возле мелководья.",
+      "npc_consequence": "Инструктор приглашает на дальнюю дорожку после двух уверенных проходов."
+    },
+    {
+      "id": "leisure_bereg_pesok",
+      "name": "Песок в кедах",
+      "settlement_id": "bereg",
+      "kind": "volleyball",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "судья пляжной лиги",
+      "player_activity": "Подать через сетку во время короткого турнира на пляже.",
+      "npc_consequence": "Судья запоминает, кто отдал спорное очко сопернику."
+    },
+    {
+      "id": "leisure_bereg_sad_vinil",
+      "name": "Винил и пальмы",
+      "settlement_id": "bereg",
+      "kind": "nightclub",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1200,
+        "closes_minute": 180,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 290,
+      "host_role": "диджей",
+      "player_activity": "Подобрать переход между басовой и медленной местными записями.",
+      "npc_consequence": "Диджей повторит понравившийся гостям переход на следующей вечеринке."
+    },
+    {
+      "id": "leisure_bereg_krug",
+      "name": "Круг у волнореза",
+      "settlement_id": "bereg",
+      "kind": "swimming",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 420,
+        "closes_minute": 1080,
+        "seasons": [
+          "summer"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "спасатель",
+      "player_activity": "Проплыть контрольную петлю между двумя флажками.",
+      "npc_consequence": "Спасатель отметит время и спросит, кто остался на дальнем конце."
+    },
+    {
+      "id": "leisure_bereg_puzir",
+      "name": "Пузырёк на стекле",
+      "settlement_id": "bereg",
+      "kind": "glass_art",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 150,
+      "host_role": "мастерица",
+      "player_activity": "Сложить морское стекло в мозаику вечернего окна.",
+      "npc_consequence": "Мастерица разрешит забрать панно после того, как схватится связка."
+    },
+    {
+      "id": "leisure_bereg_nos",
+      "name": "Нос катамарана",
+      "settlement_id": "bereg",
+      "kind": "pedal_boat",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 220,
+      "host_role": "лодочник",
+      "player_activity": "Синхронно крутить педали и точно подвести нос к швартову.",
+      "npc_consequence": "Лодочник помнит, кто из пары привязал лодку."
+    },
+    {
+      "id": "leisure_bereg_zvezda",
+      "name": "Звезда в чашке",
+      "settlement_id": "bereg",
+      "kind": "fortune_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 65,
+      "host_role": "ведущая салона",
+      "player_activity": "Из жетонов собрать смешное предсказание для кента за столом.",
+      "npc_consequence": "Ведущая вернётся к этому предсказанию, если приятель придёт завтра."
+    },
+    {
+      "id": "leisure_bereg_vitrina",
+      "name": "Витрина макетов",
+      "settlement_id": "bereg",
+      "kind": "model_rail",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 95,
+      "host_role": "макетчик",
+      "player_activity": "Перевести стрелку и развести два модельных поезда на станции.",
+      "npc_consequence": "Макетчик оставит удачному диспетчеру именной билет."
+    },
+    {
+      "id": "leisure_bereg_shag",
+      "name": "Три шага свинга",
+      "settlement_id": "bereg",
+      "kind": "dance",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 130,
+      "host_role": "танцмейстер",
+      "player_activity": "Поменяться партнёрами после музыкального акцента на летней эстраде.",
+      "npc_consequence": "Танцмейстер запишет гостя в ту же пару по взаимной просьбе."
+    },
+    {
+      "id": "leisure_bereg_morskoi",
+      "name": "Морской овал",
+      "settlement_id": "bereg",
+      "kind": "karting",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 250,
+      "host_role": "механик проката",
+      "player_activity": "Удержать траекторию лёгкого педального карта на крутом вираже.",
+      "npc_consequence": "Механик помнит, кто вернул исправный карт и шлем."
+    },
+    {
+      "id": "leisure_bereg_golos",
+      "name": "Голос с балкона",
+      "settlement_id": "bereg",
+      "kind": "theatre",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 170,
+      "host_role": "режиссёр",
+      "player_activity": "Подать с балкона условную реплику в любительском спектакле.",
+      "npc_consequence": "Режиссёр выдаст гостевой билет реальному помощнику на следующий показ."
+    },
+    {
+      "id": "leisure_lipki_venik",
+      "name": "Веничный двор",
+      "settlement_id": "lipki",
+      "kind": "sauna",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 90,
+      "host_role": "банщица",
+      "player_activity": "Связать собственный веник и испытать его на коротком заходе.",
+      "npc_consequence": "Банщица вернёт на завтра повешенный у печки именной веник."
+    },
+    {
+      "id": "leisure_lipki_lepka",
+      "name": "Липовые ладушки",
+      "settlement_id": "lipki",
+      "kind": "craft",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 35,
+      "host_role": "резчица",
+      "player_activity": "Вырезать штамп из липовой заготовки и оттиснуть им рисунок.",
+      "npc_consequence": "Резчица узнаёт по оттиску, кто вернул чужую печатку."
+    },
+    {
+      "id": "leisure_lipki_klen",
+      "name": "Под старым клёном",
+      "settlement_id": "lipki",
+      "kind": "board_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 900,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "почтальон",
+      "player_activity": "Сдать колоду для партии в подкидного и сыграть до последней пары.",
+      "npc_consequence": "Почтальон оставляет место за столом тому, кто дождался финальной сдачи."
+    },
+    {
+      "id": "leisure_klyuchi_baia",
+      "name": "Эхо башни",
+      "settlement_id": "klyuchi",
+      "kind": "music",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 30,
+      "host_role": "учитель пения",
+      "player_activity": "Спеть в переговорную трубу и подхватить второе эхо.",
+      "npc_consequence": "Учительница записывает удачный дуэт в программу сельского праздника."
+    },
+    {
+      "id": "leisure_klyuchi_kapla",
+      "name": "Капля на кафеле",
+      "settlement_id": "klyuchi",
+      "kind": "swimming",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "дежурная бассейна",
+      "player_activity": "Пронести плавающий обруч по учебной дорожке бассейна.",
+      "npc_consequence": "Дежурная запомнит, кто помог собрать обручи после урока."
+    },
+    {
+      "id": "leisure_klyuchi_shtender",
+      "name": "Родниковые шашки",
+      "settlement_id": "klyuchi",
+      "kind": "checkers",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "староста клуба",
+      "player_activity": "Провести дамку по клеткам столика у источника.",
+      "npc_consequence": "Староста при следующей встрече вспомнит последний спорный ход."
+    },
+    {
+      "id": "leisure_zavodskoe_drezina",
+      "name": "Старая дрезина",
+      "settlement_id": "zavodskoe",
+      "kind": "rail_cycle",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 85,
+      "host_role": "железнодорожник",
+      "player_activity": "Вдвоём проехать на педальной дрезине от отметки до тупика.",
+      "npc_consequence": "Смотритель сравнит время экипажа с результатом бывших работников."
+    },
+    {
+      "id": "leisure_zavodskoe_bak",
+      "name": "Последний бак",
+      "settlement_id": "zavodskoe",
+      "kind": "table_football",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "мастер автомата",
+      "player_activity": "Сыграть в настольный футбол на столе из старого верстака.",
+      "npc_consequence": "Мастер помнит, кто помог вернуть застрявший мяч."
+    },
+    {
+      "id": "leisure_zavodskoe_kraska",
+      "name": "Краска выходного дня",
+      "settlement_id": "zavodskoe",
+      "kind": "mural",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "художник стен",
+      "player_activity": "Выбрать разрешённый фрагмент общественного панно и закрасить его по шаблону.",
+      "npc_consequence": "Художник добавляет инициалы помощника внизу готового панно."
+    },
+    {
+      "id": "leisure_berezovka_kuzov",
+      "name": "Кузовок на спор",
+      "settlement_id": "berezovka",
+      "kind": "foraging",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 360,
+        "closes_minute": 960,
+        "seasons": [
+          "summer",
+          "autumn"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "сборщица",
+      "player_activity": "На отмеченной поляне подобрать образцы по иллюстрированной корзинке.",
+      "npc_consequence": "Сборщица отправляет новичка на следующую поляну после верной находки."
+    },
+    {
+      "id": "leisure_berezovka_skul",
+      "name": "Берестяной свист",
+      "settlement_id": "berezovka",
+      "kind": "craft",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 45,
+      "host_role": "плетельщик",
+      "player_activity": "Сложить берестяную полоску в свисток и опробовать ноту.",
+      "npc_consequence": "Плетельщик покажет второй узор тому, кто раздал свистки гостям."
+    },
+    {
+      "id": "leisure_berezovka_poval",
+      "name": "Поваленная берёза",
+      "settlement_id": "berezovka",
+      "kind": "balance",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "лесной тренер",
+      "player_activity": "Пройти по низкому учебному бревну к флажку и спрыгнуть на мох.",
+      "npc_consequence": "Тренер запомнит, кто вернулся помочь замешкавшемуся напарнику."
+    },
+    {
+      "id": "leisure_krutoy_log_oskol",
+      "name": "Жёлтый диафильм",
+      "settlement_id": "krutoy_log",
+      "kind": "cinema",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 35,
+      "host_role": "библиотекарь",
+      "player_activity": "Прокрутить диафильм на один кадр по сигналу рассказчика.",
+      "npc_consequence": "Библиотекарь попросит вчерашнего киномеханика вернуть рукоять."
+    },
+    {
+      "id": "leisure_krutoy_log_zvonok",
+      "name": "Третий звонок",
+      "settlement_id": "krutoy_log",
+      "kind": "theatre",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "завклубом",
+      "player_activity": "Сменить декорацию за ширмой между актами сельского спектакля.",
+      "npc_consequence": "Завклубом даёт ненавязчивую роль зрителю, который не пропустил смену."
+    },
+    {
+      "id": "leisure_krutoy_log_stopy",
+      "name": "Уклон для двоих",
+      "settlement_id": "krutoy_log",
+      "kind": "orienteering",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "организатор похода",
+      "player_activity": "Найти по компасу пару контрольных колышков на боковом склоне.",
+      "npc_consequence": "Организатор подтверждает отметки только после возвращения обоих участников."
+    },
+    {
+      "id": "leisure_plotina_shtorm",
+      "name": "Флот из коры",
+      "settlement_id": "plotina",
+      "kind": "model_boat",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 960,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 30,
+      "host_role": "дежурный у шлюза",
+      "player_activity": "Спустить модель по мелкому лотку и поймать её на нижней сетке.",
+      "npc_consequence": "Дежурный оставит подписанную лодочку до следующей гонки."
+    },
+    {
+      "id": "leisure_plotina_ryad",
+      "name": "Ярмарка на настиле",
+      "settlement_id": "plotina",
+      "kind": "fair",
+      "schedule": {
+        "iso_weekdays": [
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "зазывала",
+      "player_activity": "Взвесить на глаз связку сушёной рыбы у конкурсного лотка.",
+      "npc_consequence": "Зазывала объявляет имя самого точного участника на весь настил."
+    },
+    {
+      "id": "leisure_plotina_slegka",
+      "name": "Пляска затвора",
+      "settlement_id": "plotina",
+      "kind": "folk_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 25,
+      "host_role": "водомерщик",
+      "player_activity": "Подстроить шаг на деревянных квадратах под стук учебного затвора.",
+      "npc_consequence": "Водомерщик предлагает выигравшему провести следующий круг."
+    },
+    {
+      "id": "leisure_vyselki_nebo",
+      "name": "Окуляр на троих",
+      "settlement_id": "vyselki",
+      "kind": "astronomy",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1200,
+        "closes_minute": 180,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 90,
+      "host_role": "астроном",
+      "player_activity": "Поймать планету в окуляре и уступить очередь реальному соседу.",
+      "npc_consequence": "Астроном отметит в журнале, кто первым увидел нужный спутник."
+    },
+    {
+      "id": "leisure_vyselki_plan",
+      "name": "Планетный двор",
+      "settlement_id": "vyselki",
+      "kind": "mini_golf",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 55,
+      "host_role": "смотритель площадки",
+      "player_activity": "Провести шар по лунке вокруг модели Сатурна.",
+      "npc_consequence": "Смотритель повесит на крючок клюшку возвращавшегося участника."
+    },
+    {
+      "id": "leisure_vyselki_yashik",
+      "name": "Ящик голосов",
+      "settlement_id": "vyselki",
+      "kind": "listening",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "радиолюбитель",
+      "player_activity": "Настроить любительский приёмник на один из локальных эфирных позывных.",
+      "npc_consequence": "Радиолюбитель при следующем эфире передаст привет по имени."
+    },
+    {
+      "id": "leisure_gorki_rul",
+      "name": "Поворот под елью",
+      "settlement_id": "gorki",
+      "kind": "cycling",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 60,
+      "host_role": "веломастер",
+      "player_activity": "Проехать школьный велослалом по деревянным стрелкам.",
+      "npc_consequence": "Веломастер предложит поднять седло тому, кто уже прошёл полный круг."
+    },
+    {
+      "id": "leisure_gorki_gaz",
+      "name": "Невесомый поплавок",
+      "settlement_id": "gorki",
+      "kind": "workshop_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 45,
+      "host_role": "слесарь",
+      "player_activity": "Уравновесить настольный маятник набором грузиков.",
+      "npc_consequence": "Слесарь доверит игроку выставить маятник следующему участнику."
+    },
+    {
+      "id": "leisure_gorki_pris",
+      "name": "Скамья на склоне",
+      "settlement_id": "gorki",
+      "kind": "gym",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 420,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "инструктор двора",
+      "player_activity": "По очереди передавать набивной мяч на наклонной площадке.",
+      "npc_consequence": "Инструктор закрепит за парой выбранный мяч до конца занятия."
+    },
+    {
+      "id": "leisure_podnozhye_sledok",
+      "name": "Снегоступная петля",
+      "settlement_id": "podnozhye",
+      "kind": "snowshoe",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 960,
+        "seasons": [
+          "winter"
+        ]
+      },
+      "entry_rub": 65,
+      "host_role": "проводница",
+      "player_activity": "Пройти в снегоступах до трёх цветных ленточек и вернуть жетоны.",
+      "npc_consequence": "Проводница запомнит попутчика, не бросившего отставшего."
+    },
+    {
+      "id": "leisure_podnozhye_zapas",
+      "name": "Пауза между сменами",
+      "settlement_id": "podnozhye",
+      "kind": "board_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 720,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "санитар",
+      "player_activity": "Собрать дорожное домино до сольного выезда бригады.",
+      "npc_consequence": "Санитар сохранит расклад, если его вызвали в середине партии."
+    },
+    {
+      "id": "leisure_podnozhye_lavina",
+      "name": "Фонари у турбазы",
+      "settlement_id": "podnozhye",
+      "kind": "night_walk",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 35,
+      "host_role": "экскурсовод",
+      "player_activity": "Провести группу от фонаря к фонарю и дождаться последнего на повороте.",
+      "npc_consequence": "Гид приглашает надёжного спутника снова замыкать группу."
+    },
+    {
+      "id": "leisure_kamyshi_trska",
+      "name": "Камышовая перепляска",
+      "settlement_id": "kamyshi",
+      "kind": "dance",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "гармонистка",
+      "player_activity": "Повторить последовательность шагов на площадке у лодочной станции.",
+      "npc_consequence": "Гармонистка меняет темп для тех, кто пришёл вместе."
+    },
+    {
+      "id": "leisure_kamyshi_kuty",
+      "name": "Утиное окно",
+      "settlement_id": "kamyshi",
+      "kind": "birdwatch",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 300,
+        "closes_minute": 780,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "орнитолог",
+      "player_activity": "Из шалаша сопоставить силуэты уток с тремя карточками.",
+      "npc_consequence": "Орнитолог сохраняет заметку о редкой птице с именем наблюдателя."
+    },
+    {
+      "id": "leisure_kamyshi_vetrilo",
+      "name": "Парус из газеты",
+      "settlement_id": "kamyshi",
+      "kind": "model_boat",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 25,
+      "host_role": "лодочница",
+      "player_activity": "Поставить на модель лёгкий бумажный парус и поймать утренний ветер.",
+      "npc_consequence": "Лодочница отдаёт намокшую модель тому, кто принёс её сушиться."
+    },
+    {
+      "id": "leisure_torfyanoe_vagon",
+      "name": "Кинобудка на колёсах",
+      "settlement_id": "torfyanoe",
+      "kind": "cinema",
+      "schedule": {
+        "iso_weekdays": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1140,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 55,
+      "host_role": "проводник",
+      "player_activity": "Развернуть экран в вагоне и выбрать короткометражку поднятием билета.",
+      "npc_consequence": "Проводник помнит, какая лента недокрутилась в прошлый вечер."
+    },
+    {
+      "id": "leisure_torfyanoe_briket",
+      "name": "Башня брикетов",
+      "settlement_id": "torfyanoe",
+      "kind": "puzzle",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 20,
+      "host_role": "кладовщик",
+      "player_activity": "Собрать устойчивую башню из деревянных копий торфяных кирпичей.",
+      "npc_consequence": "Кладовщик измеряет последний устойчивый ярус и подписывает мелом."
+    },
+    {
+      "id": "leisure_torfyanoe_kolonka",
+      "name": "Музыка у колонки",
+      "settlement_id": "torfyanoe",
+      "kind": "concert",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 960,
+        "closes_minute": 1260,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "гитарист",
+      "player_activity": "Выбрать ритм для дворового гитариста и отбить его на пустой канистре.",
+      "npc_consequence": "Гитарист даёт знакомому помощнику начать следующий куплет."
+    },
+    {
+      "id": "leisure_olkhovka_pesnya",
+      "name": "Гаражный хор",
+      "settlement_id": "olkhovka",
+      "kind": "karaoke",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1020,
+        "closes_minute": 1380,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "ведущий хора",
+      "player_activity": "Подхватить басовую партию на гаражной репетиции.",
+      "npc_consequence": "Ведущий отложит распечатку текста тому, кто пришёл вовремя."
+    },
+    {
+      "id": "leisure_olkhovka_pyatak",
+      "name": "Пятак у ворот",
+      "settlement_id": "olkhovka",
+      "kind": "petanque",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "пожилой механик",
+      "player_activity": "Подкатить металлический шар ближе к цветному деревянному мячику.",
+      "npc_consequence": "Механик предлагает соперникам самим промерить спорную дистанцию."
+    },
+    {
+      "id": "leisure_olkhovka_uzel",
+      "name": "Узел Петровича",
+      "settlement_id": "olkhovka",
+      "kind": "craft",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1080,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "хозяин мастерской",
+      "player_activity": "Сплести брелок из шнура на выставке гаражных поделок.",
+      "npc_consequence": "Хозяин запомнит, кому герой подписал подарочный брелок."
+    },
+    {
+      "id": "leisure_sad_tsvet",
+      "name": "Цветочный круг",
+      "settlement_id": "sad",
+      "kind": "floristry",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 65,
+      "host_role": "флорист",
+      "player_activity": "Собрать бутоньерку трёх цветов для танцующего гостя.",
+      "npc_consequence": "Флорист заметит, в чьей петлице оказалась лента."
+    },
+    {
+      "id": "leisure_sad_pchela",
+      "name": "Пыльца на стекле",
+      "settlement_id": "sad",
+      "kind": "nature",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 960,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 35,
+      "host_role": "садовница",
+      "player_activity": "Сравнить под лупой пыльцу с трёх гряд выставочной теплицы.",
+      "npc_consequence": "Садовница подпишет пробирку именем точного наблюдателя."
+    },
+    {
+      "id": "leisure_sad_yabl",
+      "name": "Яблоко на верёвке",
+      "settlement_id": "sad",
+      "kind": "fair",
+      "schedule": {
+        "iso_weekdays": [
+          6,
+          7
+        ],
+        "opens_minute": 660,
+        "closes_minute": 1140,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 20,
+      "host_role": "ведущая ярмарки",
+      "player_activity": "Выбрать пару одинаковой массы для праздничных весов.",
+      "npc_consequence": "Ведущая отдаёт победителю второе яблоко для напарника."
+    },
+    {
+      "id": "leisure_bukhta_sol",
+      "name": "Соль на карте",
+      "settlement_id": "bukhta",
+      "kind": "board_game",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 840,
+        "closes_minute": 1320,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 45,
+      "host_role": "штурман",
+      "player_activity": "Прокладывать бумажный морской маршрут, выкладывая карточки ветра.",
+      "npc_consequence": "Штурман помнит экипаж, первым дошедший до нарисованного маяка."
+    },
+    {
+      "id": "leisure_bukhta_pusta",
+      "name": "Пустая сеть",
+      "settlement_id": "bukhta",
+      "kind": "craft",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 540,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 40,
+      "host_role": "сетевяз",
+      "player_activity": "Заполнить цветным шнуром ячейки декоративной сети по узору.",
+      "npc_consequence": "Сетевяз вешает готовую работу под именем участника в закусочной."
+    },
+    {
+      "id": "leisure_bukhta_veslo",
+      "name": "Длинное весло",
+      "settlement_id": "bukhta",
+      "kind": "paddle",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 480,
+        "closes_minute": 1080,
+        "seasons": [
+          "late_spring",
+          "summer",
+          "early_autumn"
+        ]
+      },
+      "entry_rub": 110,
+      "host_role": "тренер экипажа",
+      "player_activity": "Выдержать ритм гребца напротив и обойти жёлтый буй экипажем.",
+      "npc_consequence": "Тренер предлагает тому же составу занять нос и корму завтра."
+    },
+    {
+      "id": "leisure_kosa_majak",
+      "name": "Фонарь на мысу",
+      "settlement_id": "kosa",
+      "kind": "nature",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 1080,
+        "closes_minute": 60,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 60,
+      "host_role": "смотритель маяка",
+      "player_activity": "Во время экскурсии отыскать на воде огни трёх настоящих судов.",
+      "npc_consequence": "Смотритель передаёт следующий бинокль тому, кто вернул ремешок."
+    },
+    {
+      "id": "leisure_kosa_plyazh",
+      "name": "Стеклянный берег",
+      "settlement_id": "kosa",
+      "kind": "beach_art",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 420,
+        "closes_minute": 1020,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 0,
+      "host_role": "художница",
+      "player_activity": "Выложить на песке контур катера из гладкой гальки.",
+      "npc_consequence": "Художница сфотографирует рисунок до вечернего прилива и сохранит имя автора."
+    },
+    {
+      "id": "leisure_kosa_ponton",
+      "name": "Шезлонг у понтона",
+      "settlement_id": "kosa",
+      "kind": "relax",
+      "schedule": {
+        "iso_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "opens_minute": 600,
+        "closes_minute": 1200,
+        "seasons": [
+          "all"
+        ]
+      },
+      "entry_rub": 50,
+      "host_role": "пляжный смотритель",
+      "player_activity": "Перетащить лежак в пятно тени и пригласить кента на соседнее место.",
+      "npc_consequence": "Смотритель помнит арендатора и владельца забытых очков."
+    }
+  ],
+  "household_routes": [
+    {
+      "venue_id": "leisure_brod_polnoch",
+      "worker": "Гардеробщица из панельного квартала",
+      "to_work": "Поесть дома с сыном, взять связку номерков и доехать до клуба на автобусе.",
+      "to_home": "Когда очередь разобрала вещи, сверить гардеробный журнал и уехать домой ночным рейсом.",
+      "observable": "В выходной открывает игроку у своего жилья, а в рабочую ночь ему подсказывает адрес клуба сосед."
+    },
+    {
+      "venue_id": "leisure_yar_plesk",
+      "worker": "Организатор рыбалки из дома на первой линии Яра",
+      "to_work": "С рассветом выйти через двор к настилу с переносными весами.",
+      "to_home": "После взвешивания отнести весы домой и приготовить ужин из своего улова.",
+      "observable": "После закрытия на причале больше нельзя сдать результат. В домашнем разговоре хозяин помнит самый большой вес."
+    },
+    {
+      "venue_id": "leisure_podnozhye_zapas",
+      "worker": "Санитар из Подножья",
+      "to_work": "Взять домино из семейного шкафа и оставить коробку в досуговой комнате перед сменой.",
+      "to_home": "После последнего вызова убрать коробку в куртку и вернуться к семье.",
+      "observable": "При экстренном вызове партия приостанавливается; дома санитар знает владельца оставленной кости."
+    },
+    {
+      "venue_id": "leisure_kosa_majak",
+      "worker": "Смотритель из посёлка на косе",
+      "to_work": "До заката дойти из дома до мыса и принести бинокль.",
+      "to_home": "После закрытия вернуться к дому с подписанным журналом наблюдений.",
+      "observable": "Поздний стук в дверь вызывает домашний ответ, а утром можно договориться о вечерней экскурсии."
+    }
+  ]
+}

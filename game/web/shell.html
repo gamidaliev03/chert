@@ -33,11 +33,42 @@ $GODOT_HEAD_INCLUDE
 <script>
 const config = $GODOT_CONFIG;
 const boot = document.getElementById("boot");
+const savePath = location.pathname.replace(/\/builds\/[^/]+\/index\.html$/, "/").replace(/(?:\/index\.html|\/)$/, "");
+window.chertStorage = {
+  read(index) {
+    try { return localStorage.getItem(`chert-godot-v1:${savePath}:${index}`) || ""; }
+    catch { return ""; }
+  },
+  write(index, record) {
+    try { localStorage.setItem(`chert-godot-v1:${savePath}:${index}`, record); return true; }
+    catch { return false; }
+  }
+};
+if (typeof DecompressionStream !== "undefined" && document.querySelector('meta[name="chert-wasm-gzip"]')) {
+  const request = window.fetch.bind(window);
+  const wasm = new URL(config.executable + ".wasm", document.baseURI);
+  window.fetch = async function(input, init) {
+    const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+    if (url.href === wasm.href) {
+      try {
+        const response = await request(new URL(wasm.href + ".gz"), init);
+        if (response.ok && response.body) {
+          const body = response.body.pipeThrough(new DecompressionStream("gzip"));
+          return new Response(body, {headers:{"content-type":"application/wasm"}});
+        }
+      } catch {
+        // The uncompressed link also works on a server without prepacked assets.
+      }
+    }
+    return request(input, init);
+  };
+}
 const statusLine = document.getElementById("status");
 const retry = document.getElementById("retry");
 const progress = document.getElementById("progress");
 retry.onclick = () => location.reload();
-window.chertReady = () => { boot.hidden = true; document.getElementById("canvas").focus(); };
+const startupTimeout = setTimeout(() => { if (!boot.hidden) failed("Игра загружается слишком долго. Попробуйте ещё раз."); }, 40000);
+window.chertReady = () => { clearTimeout(startupTimeout); boot.hidden = true; document.getElementById("canvas").focus(); };
 function failed(message) {
   statusLine.textContent = message;
   progress.hidden = true;

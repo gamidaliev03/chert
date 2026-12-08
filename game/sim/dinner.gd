@@ -107,7 +107,7 @@ func apply(action: String, detail: String = "") -> bool:
 			state.sanya_at_bus = false
 			return true
 		"repay":
-			return _repay()
+			return _repay(-1 if detail.is_empty() else int(detail))
 	return false
 
 func has_event(who: String, kind: String) -> bool:
@@ -260,17 +260,20 @@ func _create_debt(creditor: String) -> void:
 	state.relations[creditor].obligation = state.total
 	_remember("owed", [creditor], {"creditor": creditor, "amount": state.debt})
 
-func _repay() -> bool:
-	var amount: int = int(state.debt)
+func _repay(requested: int = -1) -> bool:
+	var amount: int = int(state.debt) if requested < 0 else mini(requested, int(state.debt))
 	var creditor: String = state.creditor
 	if amount <= 0:
 		return false
 	var recipient := VENUE if creditor == "lida" else creditor
 	if not Ledger.new(state).transfer("hero", recipient, amount, "dinner_debt"):
 		return false
-	state.debt = 0
+	state.debt -= amount
+	state.relations[creditor].obligation = state.debt
+	if int(state.debt) > 0:
+		_remember("paid_part", [creditor], {"payer": "hero", "creditor": creditor, "amount": amount})
+		return true
 	state.creditor = ""
-	state.relations[creditor].obligation = 0
 	state.relations[creditor].trust += 8
 	if creditor == "lida":
 		state.meal = "paid"
@@ -297,9 +300,10 @@ func _lida_line() -> String:
 	if has_event("lida", "repaid"):
 		return "Записала. Счёт закрыт. Чай налить?"
 	if state.meal == "left_unpaid":
+		var balance := int(state.debt)
 		if has_event("lida", "left"):
-			return "Видела, как вы ушли. У меня ваш счёт открыт. К оплате %d ₽." % amount
-		return "У компании открыт счёт на %d ₽. Вы не знаете, кто остался за столом?" % amount
+			return "Видела, как вы ушли. У меня ваш счёт открыт. К оплате %d ₽." % balance
+		return "У компании открыт счёт на %d ₽. Вы не знаете, кто остался за столом?" % balance
 	if state.meal == "sanya_paid":
 		if has_event("lida", "left"):
 			return "Как вы вышли, Санёк оставил %d ₽. В кассе сошлось." % amount
@@ -324,7 +328,7 @@ func _sanya_line() -> String:
 	if state.outcome == "agreed":
 		return ("Я отдал %d ₽, как мы и договорились. Держи ключи, если ещё нужны." % amount) + jacket_line
 	if state.creditor == "sanya":
-		return ("Ты вышел, а мне счёт пододвинули. Мои %d ₽ теперь у Лиды. Вернёшь?" % amount) + jacket_line
+		return ("Ты вышел, а мне счёт пододвинули. Мои %d ₽ теперь у Лиды. Осталось вернуть %d ₽." % [amount, int(state.debt)]) + jacket_line
 	if state.meal == "left_unpaid":
 		return "Я бы прикрыл, но самому до получки. С Лидой тебе говорить." + jacket_line
 	if state.agreed:

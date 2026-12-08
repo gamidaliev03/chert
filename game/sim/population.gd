@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Atlas := preload("res://world/region_atlas.gd")
+
 const ATLAS := [
 	["brod", "Солнечный Брод", 38, 66, 195, "", "Автостанция"],
 	["lipki", "Липки", 23, 69, 0, "brod", "Семейная баня"],
@@ -17,7 +19,7 @@ const ATLAS := [
 	["kamyshi", "Камыши", 86, 25, 0, "tumannyi_log", "Лодочная переправа"],
 	["torfyanoe", "Торфяное", 86, 45, 0, "tumannyi_log", "Станция узкоколейки"],
 	["olkhovka", "Ольховка", 67, 51, 0, "tumannyi_log", "Гаражная сторожка"],
-	["bereg", "Пальмовый Берег", 76, 76, 183, "", "Набережная"],
+	["bereg", "Кунис", 76, 76, 183, "", "Набережная"],
 	["sad", "Цветущий Сад", 60, 65, 0, "bereg", "Теплицы и павильон"],
 	["bukhta", "Бухта", 89, 70, 0, "bereg", "Рыбный причал"],
 	["kosa", "Дальняя Коса", 66, 89, 0, "bereg", "Стоянка катеров"],
@@ -147,7 +149,8 @@ func _generate_location(row: Array, index: int) -> void:
 	var resident_ids: Array[String] = []
 	var home_ids: Array[String] = []
 	records[id] = {
-		"id": id, "name": row[1], "x_percent": row[2], "z_percent": row[3],
+		"id": id, "name": row[1], "x_percent": Atlas.SETTLEMENTS[id].x * 100.0,
+		"z_percent": Atlas.SETTLEMENTS[id].y * 100.0,
 		"count": number, "city": city, "parent": row[5], "landmark": row[6],
 		"residents": resident_ids, "addresses": home_ids,
 	}

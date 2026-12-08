@@ -1,8 +1,15 @@
 extends Node
 
+signal station_message(text: String)
+
+const Programme = preload("res://audio/radio_kunis/programme.gd")
+var programme := Programme.new()
+var radio_state: Callable
+
 const CLIPS := "res://audio/clips/"
 
 var last_clip := ""
+var phone_rings := 0
 var queued_line := ""
 var groups: Dictionary = {}
 var streams: Dictionary = {}
@@ -20,8 +27,6 @@ func _ready() -> void:
 		var bus := AudioServer.bus_count
 		AudioServer.add_bus(bus)
 		AudioServer.set_bus_name(bus, category)
-		if category == "Phone":
-			continue
 		var player := AudioStreamPlayer.new()
 		player.bus = category
 		groups[category] = player
@@ -51,12 +56,19 @@ func effect(id: String) -> void:
 	_play(groups.SFX, id, -13.0)
 
 
+func ring_phone() -> void:
+	_play(groups.Phone, "phone_ring", -10.0)
+	if groups.Phone.playing:
+		phone_rings += 1
+
+
 func ambience(active: bool) -> void:
 	greenlight = active
 	if not active:
 		groups.Ambience.stop()
 		groups.Music.stop()
 		groups.Voice.stop()
+		groups.Phone.stop()
 	elif not groups.Ambience.playing:
 		_update_ambient()
 		_radio_music()
@@ -89,6 +101,10 @@ func _update_ambient() -> void:
 	_play(groups.Ambience, key, -23.0 if wheel else -21.0, false)
 
 
+func venue_music() -> void:
+	_play(groups.Music, "radio_song", -13.0, false)
+
+
 func toggle_radio() -> bool:
 	radio_enabled = not radio_enabled
 	_begin_radio()
@@ -99,19 +115,27 @@ func _begin_radio() -> void:
 	if not greenlight or not radio_enabled:
 		groups.Music.stop()
 	elif wheel:
-		_play(groups.Music, "radio_ident", -14.0, false)
+		_play(groups.Music, "kunis/jingle", -16.0, false)
 	else:
 		_radio_music()
 
 
 func _radio_music() -> void:
-	if greenlight and radio_enabled:
-		_play(groups.Music, "radio_song", -17.0 if wheel else -29.0, false)
+	if not greenlight or not radio_enabled:
+		return
+	if wheel and radio_state.is_valid():
+		var shared: Dictionary = radio_state.call()
+		var item := programme.next(shared)
+		_play(groups.Music, "kunis/" + str(item.clip), -25.0 if groups.Voice.playing else -17.0, false)
+		if item.has("caption"):
+			station_message.emit(item.caption)
+	else:
+		_play(groups.Music, "radio_song", -29.0, false)
 
 
 func _play(player: AudioStreamPlayer, id: String, level: float, report := true) -> void:
 	if not streams.has(id):
-		var path := CLIPS + id + ".ogg"
+		var path := ("res://audio/radio_kunis/" + id.trim_prefix("kunis/") if id.begins_with("kunis/") else CLIPS + id) + ".ogg"
 		if not ResourceLoader.exists(path):
 			return
 		streams[id] = load(path)

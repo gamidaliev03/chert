@@ -1,0 +1,186 @@
+extends RefCounted
+
+const FirstWeek = preload("res://sim/first_week.gd")
+
+var director
+var game
+var feedback := ""
+
+func _init(story_director, running_game) -> void:
+	director = story_director
+	game = running_game
+
+func panel(point: String) -> bool:
+	var week: FirstWeek = director.week
+	if week == null or week.campaign.progress.intro != "passed":
+		return false
+	var rows: Array = []
+	var heading: String
+	var body: String
+	match point:
+		"taxi_stand":
+			heading = "Диспетчерская"
+			body = "Костя сверяет путёвку. За короткий рейс обещают 700 ₽."
+			_people(rows, point, ["driver_kostya", "sanya"])
+			if director.has_method("start_taxi_shift"):
+				rows.append(["Взять короткий рейс  ·  700 ₽", _start_activity.bind("start_taxi_shift")])
+			if week.state.vehicle.is_empty():
+				if week.state.met.has("driver_kostya") and not week.state.keys_revoked:
+					rows.append(["Попросить Костю дать ключи", _run.bind(point, "take_car", "borrow")])
+				rows.append(["Взять машину напрокат  ·  500 ₽", _run.bind(point, "take_car", "lease")])
+		"food_court":
+			heading = "Стол у лестницы"
+			body = "Рита ищет, кто отнесёт обед сторожу. Лёха держит сумку под столом."
+			_people(rows, point, ["rita", "lekha", "sanya"])
+			rows.append(["Съесть горячий обед  ·  220 ₽", _run.bind(point, "buy_lunch", "")])
+			if week.campaign.ledger.balance("hero") < 220:
+				rows.append(["Попросить тарелку с раздачи", _run.bind(point, "free_lunch", "")])
+			if week.state.met.has_all(FirstWeek.GROUP) and week.state.items.magnet.holder == "hero":
+				body = "Лёха узнаёт облупившуюся звезду. «Это с ярмарки. Ты где её откопал?»"
+				if not week.state.favor_done and director.has_method("start_company_favor"):
+					rows.append(["Пойти на разгрузку с компанией", _start_activity.bind("start_company_favor")])
+			if week.state.favor_done and not week.state.promised_shares.has("favor"):
+				rows.append(["Разделить 1 200 ₽ поровну", _run.bind(point, "company_share", "fair")])
+				rows.append(["Оставить себе долю Риты", _run.bind(point, "company_share", "keep_rita_share")])
+			_bag_choices(rows)
+			if week.state.items.groceries.holder == "hero":
+				rows.append(["Отдать продукты Рите", _run.bind(point, "give_groceries", "rita")])
+		"fairground":
+			heading = "Павильон старого аттракциона"
+			body = "У батареи лежит списанный реквизит. Из-под брезента видна облупившаяся звезда."
+			if week.state.items.magnet.holder == "fairground":
+				rows.append(["Поднять тяжёлый магнит", _run.bind(point, "take_magnet", "")])
+			else:
+				body = "Брезент сложен. Реквизит с ярмарочной звездой уже у тебя."
+		"store":
+			heading = "Прилавок"
+			body = "За одежду и закрытые упаковки на соседней улице платят по отдельности."
+			if week.state.items.bag.holder != "hero" or week.state.vehicle.is_empty():
+				body = "Лёха договаривался о партии. Сначала подготовь сумку и машину."
+			else:
+				for id in FirstWeek.ITEMS:
+					var item: Dictionary = FirstWeek.ITEMS[id]
+					if item.has("buy") and week.state.items[id].holder == "store":
+						rows.append(["%s  ·  %d ₽" % [item.name, int(item.buy)], _run.bind(point, "buy_goods", id)])
+		"clothing", "groceries":
+			heading = "Оценщик одежды" if point == "clothing" else "Приёмка упаковок"
+			body = "В окне сверяют вещи и сдвигают квитанцию под стекло."
+			for id in FirstWeek.ITEMS:
+				var item: Dictionary = FirstWeek.ITEMS[id]
+				if item.get("window") == point and week.state.items[id].holder == "hero":
+					rows.append(["%s  ·  +%d ₽" % [item.name, int(item.sell)], _run.bind(point, "sell_goods", id)])
+			if point == "groceries" and week.state.items.groceries.holder == "hero":
+				rows.append(["Открыть продукты и перекусить", _run.bind(point, "eat_groceries", "")])
+		"pawnshop":
+			heading = "Расчёт у ломбарда"
+			body = "В одном окне принимают одежду, в другом — целые упаковки. На крыльце ждёт компания."
+			if int(week.state.earnings) >= 1400 and not week.state.promised_shares.has("trip"):
+				rows.append(["Отдать условленные доли  ·  400 ₽", _run.bind(point, "company_settlement", "fair")])
+				rows.append(["Оставить себе 200 ₽ Риты", _run.bind(point, "company_settlement", "keep_rita_share")])
+			if week.state.favor_done and week.state.incident == "" and week.state.promised_shares.has("trip"):
+				rows.append(["Ответить хозяину пропавшего груза", _run.bind(point, "absent_cargo", "")])
+		"precinct":
+			heading = "Дежурный Юрий Лаврин"
+			body = "Дежурный открывает журнал и придвигает стул."
+			if week.state.incident != "" and week.state.statements.is_empty():
+				body = "«Кто ещё был с тобой? Если можешь, назови по именам»."
+				rows.append(["Назвать всех знакомых участников", _statement.bind("name_everyone")])
+				rows.append(["Рассказать только, что делал сам", _statement.bind("own_role")])
+				rows.append(["Промолчать", _statement.bind("silent")])
+			elif not week.state.statements.is_empty():
+				body = "«Объяснение записали. По другим участникам будем разговаривать отдельно»."
+		"apartment_creditors":
+			var meeting := week.creditor_plan(int(week.campaign.state.get("minute", 0)))
+			if meeting.is_empty():
+				return false
+			heading = "Под козырьком"
+			body = "«Ты за четвергом пришёл? А я ещё за прошлой средой»."
+			_meeting_choices(rows, meeting)
+		_:
+			return false
+	if not feedback.is_empty():
+		body += "\n" + feedback
+	feedback = ""
+	rows.append(["Уйти", game._close])
+	game._open("week_" + point, "ПЕРВАЯ НЕДЕЛЯ", heading, body, rows)
+	return true
+
+func taxi_finished(receipt: String) -> bool:
+	return _run("taxi_stand", "taxi_shift", receipt)
+
+func favor_finished(receipt: String) -> bool:
+	return _run("food_court", "company_favor", receipt)
+
+func forwarded_summons(person: String, repeat_detail: bool) -> bool:
+	if not director.week.summon(person, repeat_detail):
+		return false
+	game._save()
+	return true
+
+func _people(rows: Array, point: String, people: Array) -> void:
+	for person in people:
+		if not director.week.state.met.has(person):
+			rows.append(["Представиться  ·  %s" % FirstWeek.NAMES[person], _run.bind(point, "meet", person)])
+
+func _bag_choices(rows: Array) -> void:
+	var week: FirstWeek = director.week
+	if week.state.items.bag.holder == "hero":
+		rows.append(["Вернуть сумку Лёхе", _run.bind("food_court", "bag_return", "")])
+	elif week.state.promised_shares.has("favor") and not week.state.bag_revoked:
+		if int(week.state.trust.get("rita", 0)) < 0:
+			rows.append(["Оставить залог за сумку  ·  500 ₽", _run.bind("food_court", "bag_request", "deposit")])
+			rows.append(["Предложить Лёхе ехать вместе", _run.bind("food_court", "bag_request", "company")])
+		else:
+			rows.append(["Попросить сумку до вечера", _run.bind("food_court", "bag_request", "")])
+
+func _meeting_choices(rows: Array, meeting: Dictionary) -> void:
+	var week: FirstWeek = director.week
+	var minute := int(week.campaign.state.get("minute", 0))
+	for id in [meeting.first, meeting.second]:
+		if id == meeting.second and minute < int(meeting.second_arrival):
+			continue
+		var amount: int = week.campaign.ledger.amount_due(id, minute)
+		if amount > 0:
+			var contract: Dictionary = week.campaign.ledger.state.contracts[id]
+			var lender: String = week.population.people.get(contract.lender, {}).get("name", contract.lender)
+			var payment := mini(amount, 500)
+			rows.append(["%s  ·  внести %d ₽" % [lender, payment], _pay_creditor.bind(id, payment)])
+	rows.append(["Договориться без оплаты сейчас", _resolve.bind("talked", "")])
+	if minute >= int(meeting.second_arrival):
+		var first: String = week.population.people.get(meeting.first_lender, {}).get("name", meeting.first_lender)
+		var second: String = week.population.people.get(meeting.second_lender, {}).get("name", meeting.second_lender)
+		rows.append(["Успокоить спорящих и поддержать %s" % first, _resolve.bind("separated", meeting.first_lender)])
+		rows.append(["Успокоить спорящих и поддержать %s" % second, _resolve.bind("separated", meeting.second_lender)])
+	rows.append(["Уйти с крыльца", _resolve.bind("left", "")])
+
+func _run(point: String, verb: String, detail: String) -> bool:
+	var week: FirstWeek = director.week
+	if week.act(point, verb, detail):
+		feedback = week.last_line
+		if feedback.is_empty():
+			feedback = "Готово."
+		game._save()
+		panel(point)
+		return true
+	feedback = "Пока договориться не вышло."
+	panel(point)
+	return false
+
+func _statement(mode: String) -> void:
+	if director.week.police_statement(mode):
+		game._save()
+	panel("precinct")
+
+func _pay_creditor(id: String, amount: int) -> void:
+	if director.week.pay_creditor(id, amount):
+		game._save()
+	panel("apartment_creditors")
+
+func _resolve(outcome: String, person: String) -> void:
+	if director.week.resolve_meeting(outcome, person):
+		game._save()
+	game._close()
+
+func _start_activity(method: String) -> void:
+	game._close()
+	director.call(method)

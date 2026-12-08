@@ -17,8 +17,10 @@ var objective_label: Label
 var time_label: Label
 var hint: Label
 var notice: Label
+var call_label: Label
 var notice_timer: Timer
 var choices := []
+var current_group: VBoxContainer
 
 
 func _ready() -> void:
@@ -65,6 +67,8 @@ func title(resume: bool, actions: Dictionary, warning: String) -> void:
 	if resume:
 		_button(content, "Продолжить", actions["resume"], true)
 	_button(content, "Новая игра", actions["new_game"], not resume)
+	if actions.has("episode"):
+		_button(content, "Вечер в «До получки»", actions["episode"])
 	_button(content, "Управление и настройки", actions["help"])
 	if not warning.is_empty():
 		_label(content, warning, 15, AMBER)
@@ -89,12 +93,19 @@ func panel(kicker: String, title_text: String, body: String, rows: Array) -> voi
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation", 8)
 	box.add_child(group)
+	current_group = group
 	_label(group, kicker, 15, AMBER)
 	_label(group, title_text, 32)
 	_label(group, body, 19, DIM)
 	_space(group, 5)
 	for row in rows:
 		_button(group, str(row[0]), row[1], choices.is_empty(), row[2] if row.size() > 2 else Color.TRANSPARENT)
+
+
+func add_panel_content(content: Control) -> void:
+	if is_instance_valid(current_group):
+		current_group.add_child(content)
+		current_group.move_child(content, 3)
 
 
 func clear_overlay() -> void:
@@ -127,6 +138,15 @@ func message(body: String) -> void:
 	notice_timer.start()
 
 
+func update_call(caller: String, vibrating := false) -> void:
+	var plate := call_label.get_parent() as Control
+	plate.visible = not caller.is_empty()
+	if not caller.is_empty():
+		call_label.text = "Входящий  ·  %s   [Tab]" % caller
+		plate.offset_top = 88.0 if vibrating else 91.0
+		plate.offset_bottom = plate.offset_top + 43.0
+
+
 func _build_hud() -> void:
 	hud = Control.new()
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -145,6 +165,13 @@ func _build_hud() -> void:
 	status_box.offset_bottom = 75
 	time_label = _label(status_box, "", 18)
 	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var call_box := _plate(hud, Rect2())
+	call_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	call_box.offset_left = -394
+	call_box.offset_right = -28
+	call_label = _label(call_box, "", 17, AMBER)
+	call_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	call_box.hide()
 	var hint_box := _plate(hud, Rect2())
 	hint_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hint_box.offset_left = -209

@@ -52,6 +52,35 @@ ROSTER = {
     },
 }
 
+FRIDAY_CAST = {
+    "valentina": {
+        "name": "Валентина", "scale": 0.945, "build": 1.09, "skin": "B78573",
+        "jacket": "687E71", "cuffs": "53685D", "stripe": "A8B69A",
+        "shirt": "D4BEAD", "pants": "584755", "sneakers": "514149",
+        "hair": "6D5146", "sole": "322D31", "skirt": True, "face_width": 1.02,
+    },
+    "boss": {
+        "name": "Начальник", "scale": 1.036, "build": 1.11, "skin": "B7876F",
+        "jacket": "394552", "cuffs": "303945", "stripe": "465666",
+        "shirt": "C2CBC6", "pants": "353F4A", "sneakers": "393332",
+        "hair": "423836", "sole": "292624", "face_width": 1.15,
+    },
+    "olya": {
+        "name": "Оля", "scale": 0.960, "build": 0.98, "skin": "C18A69",
+        "jacket": "AE5D54", "cuffs": "81463F", "stripe": "DC9581",
+        "shirt": "D8BFA1", "pants": "B59A82", "sneakers": "87614D",
+        "hair": "A88451", "sole": "684B3E", "skirt": True, "short_sleeves": True,
+        "hem": -0.272, "face_width": 1.015,
+    },
+    "mikhail": {
+        "name": "Михалыч", "scale": 1.003, "build": 1.17, "skin": "A97D60",
+        "jacket": "6A7353", "cuffs": "514E43", "stripe": "949774",
+        "shirt": "7C695E", "pants": "645946", "sneakers": "44463B",
+        "hair": "8D8580", "sole": "2B2E2B", "sleeves": "7B685C",
+        "face_width": 1.18,
+    },
+}
+
 
 def palette(color, tones=(0.85, 0.95, 1.0, 1.06), grain=5):
     colors = []
@@ -167,6 +196,7 @@ def make_face(head, identifier, spec):
     broad = 1.08 if identifier == "sanya" else 1.04
     if identifier == "lida":
         broad = 0.98
+    broad = spec.get("face_width", broad)
     profile = [
         (0.011, 0, 0.034, 0.039 * broad, 0.055),
         (0.035, 0, 0.010, 0.061 * broad, 0.080),
@@ -241,7 +271,7 @@ def make_face(head, identifier, spec):
     for side in (-1, 1):
         round_box(haircut, "Висок", (side * 0.076, 0.024, 0.129), (0.023, 0.034, 0.055),
                   hair, (-0.22, side * 0.14, 0))
-    if identifier != "hero":
+    if identifier not in ("hero", "valentina", "boss", "olya", "mikhail"):
         for index in range(4):
             round_box(haircut, "Прядь", (-0.053 + 0.033 * index, 0.056 - 0.007 * index, 0.179 + 0.009 * index),
                       (0.052, 0.063, 0.050 - 0.003 * index), hair,
@@ -255,6 +285,8 @@ def make_face(head, identifier, spec):
         for side in (-1, 1):
             round_box(head, "Серьга", (side * 0.089, 0.026, 0.079), (0.009, 0.01, 0.012),
                       palette("B8A380", (0.88, 1.04), 1))
+    if identifier in FRIDAY_CAST:
+        friday_face(head, haircut, identifier, spec, skin, hair)
     if identifier == "hero":
         cap = empty("Cap_" + identifier, head)
         cap_cloth = palette("2F2C2E", (0.78, 0.91, 1.0, 1.15), 3)
@@ -280,10 +312,174 @@ def make_face(head, identifier, spec):
         round_box(cap, "Пуговица", (0, -0.021, 0.234), (0.023, 0.022, 0.009), cap_cloth)
 
 
+def friday_face(head, haircut, identifier, spec, skin, hair):
+    silver = palette("9F9488", (0.87, 1.0, 1.08), 2)
+    gold = palette("B49665", (0.82, 1.0, 1.1), 1)
+    if identifier == "valentina":
+        loft(haircut, "Пучок", [
+            (0.098, 0.002, -0.092, 0.024, 0.03),
+            (0.145, 0.003, -0.106, 0.043, 0.042),
+            (0.186, 0.01, -0.095, 0.038, 0.031),
+        ], hair, sides=10, uneven=0.04)
+        for index in range(3):
+            round_box(haircut, "Седая прядь", (-0.062 + index * 0.028, 0.046, 0.177 + index * 0.009),
+                      (0.034, 0.076, 0.028), silver if index == 0 else hair,
+                      (0.28, -0.35, -0.18))
+        for side in (-1, 1):
+            loft(head, "Серьга", [
+                (0.061, side * 0.088, 0.018, 0.006, 0.006),
+                (0.073, side * 0.088, 0.021, 0.011, 0.01),
+                (0.089, side * 0.088, 0.018, 0.006, 0.006),
+            ], gold, sides=8)
+            round_box(head, "Складка у глаза", (side * 0.059, 0.058, 0.101),
+                      (0.026, 0.003, 0.002), [skin[1]], (0.04, -0.26 * side, -0.47 * side))
+    elif identifier == "boss":
+        for side in (-1, 1):
+            round_box(haircut, "Висок с проседью", (side * 0.078, 0.025, 0.142),
+                      (0.015, 0.033, 0.031), silver, (0.25, -0.38 * side, -0.24 * side))
+        round_box(haircut, "Пробор", (-0.012, 0.046, 0.186), (0.106, 0.070, 0.036),
+                  hair, (0.25, -0.08, -0.27))
+        round_box(head, "Межбровная складка", (0.013, 0.081, 0.141),
+                  (0.003, 0.003, 0.019), [skin[0]], (0.06, 0.11, 0))
+    elif identifier == "olya":
+        blonde = palette("C09A62", (0.83, 0.94, 1.0, 1.14), 4)
+        for index, (x, y, z) in enumerate([
+            (-0.052, 0.028, 0.164), (-0.037, 0.066, 0.185),
+            (0.015, 0.056, 0.2), (0.061, 0.029, 0.17),
+            (0.069, -0.035, 0.152), (-0.057, -0.045, 0.133),
+            (0.020, -0.077, 0.198), (0.042, -0.05, 0.212),
+        ]):
+            round_box(haircut, "Локон", (x, y, z), (0.056, 0.053, 0.057), blonde,
+                      (0.22 - 0.1 * index, -0.53 + 0.24 * index, 0.4))
+        glasses = empty("Glasses_olya", head)
+        for side in (-1, 1):
+            round_box(glasses, "Солнечные очки", (side * 0.034, 0.083, 0.173),
+                      (0.056, 0.011, 0.033), palette("543B3F", (0.89, 1.0)),
+                      (0.32, -0.12 * side, -0.26 * side))
+            loft(head, "Кольцо", [
+                (0.056, side * 0.086, 0.022, 0.007, 0.007),
+                (0.072, side * 0.086, 0.020, 0.010, 0.009),
+                (0.088, side * 0.086, 0.020, 0.004, 0.005),
+            ], gold, sides=6)
+        round_box(glasses, "Дужка", (0, 0.088, 0.174), (0.023, 0.009, 0.006), gold, bevel=0.0)
+        round_box(head, "Губы", (0, 0.088, 0.057), (0.040, 0.003, 0.009),
+                  palette("9B554D", (0.91, 1.0)), (0, 0.025, 0))
+    elif identifier == "mikhail":
+        beard = empty("Beard_mikhail", head)
+        loft(beard, "Борода", [
+            (-0.026, 0.003, 0.069, 0.036, 0.041),
+            (0.003, -0.001, 0.052, 0.064, 0.064),
+            (0.034, -0.002, 0.032, 0.087, 0.078),
+            (0.071, 0, 0.008, 0.098, 0.083),
+        ], hair, sides=12, uneven=0.055)
+        for side in (-1, 1):
+            round_box(beard, "Усы", (side * 0.025, 0.096, 0.067),
+                      (0.061, 0.025, 0.021), silver, (0.24, 0.34 * side, -0.21 * side))
+            round_box(beard, "Бакенбарды", (side * 0.085, 0.036, 0.082),
+                      (0.027, 0.031, 0.059), hair, (0.11, 0.12 * side, 0))
+        hat = empty("Hat_mikhail", head)
+        hat.rotation_euler.y = -0.085
+        canvas = palette("777055", (0.80, 0.94, 1.0, 1.08), 5)
+        loft(hat, "Поля панамы", [
+            (0.134, 0.001, -0.009, 0.133, 0.123),
+            (0.140, 0, -0.007, 0.134, 0.124),
+            (0.165, 0, -0.011, 0.103, 0.101),
+        ], canvas, sides=14, uneven=0.03)
+        loft(hat, "Тулья панамы", [
+            (0.150, 0.001, -0.011, 0.099, 0.099),
+            (0.184, 0, -0.014, 0.094, 0.090),
+            (0.231, -0.002, -0.018, 0.068, 0.072),
+            (0.237, -0.003, -0.019, 0.058, 0.059),
+        ], canvas, sides=12, uneven=0.035, bands=lambda row, face: 0 if row == 0 else None)
+        round_box(hat, "Пряжка", (-0.071, 0.065, 0.174),
+                  (0.019, 0.008, 0.018), gold, (0.22, 0.15, 0.7), bevel=0.0)
+
+
+def friday_clothes(torso, identifier, spec, stuff):
+    jacket, cuffs, stripe, shirt = stuff
+    if identifier == "valentina":
+        knit_edge = palette("869382", (0.89, 1.0, 1.07), 4)
+        trim_front(torso, "Планка кардигана", [
+            (0.002, 0.106, 0.038), (0.004, 0.113, 0.084), (0.004, 0.103, 0.19),
+            (0.004, 0.115, 0.324), (0.004, 0.103, 0.358),
+        ], 0.020, knit_edge)
+        surface(torso, "Блузка в вороте", [
+            (-0.085, 0.061, 0.467), (0.08, 0.061, 0.469), (0, 0.115, 0.337),
+        ], [(0, 1, 2)], shirt)
+        for index in range(4):
+            round_box(torso, "Пуговица", (0.003, 0.122, 0.09 + index * 0.072),
+                      (0.014, 0.007, 0.016), cuffs, bevel=0.0)
+        round_box(torso, "Брошка", (-0.081, 0.107, 0.385), (0.026, 0.012, 0.032),
+                  palette("A99677", (0.92, 1.0, 1.09), 2), (0, 0.30, -0.07))
+    elif identifier in ("boss", "olya", "mikhail"):
+        shaping = {"boss": (0.101, 0.224), "olya": (0.122, 0.128), "mikhail": (0.104, 0.103)}
+        across, point = shaping[identifier]
+        panel_rows = [
+            (0.466, across, 0.085, 0.066),
+            (0.411, across * 0.85, 0.111, 0.099),
+            (0.374, across * 0.74, 0.120, 0.108),
+            (0.327, across * 0.62, 0.127, 0.116),
+            (0.263, across * 0.47, 0.122, 0.111),
+            (point, across * 0.41, 0.114, 0.110),
+            (0.052, across * 0.34, 0.118, 0.113),
+        ]
+        panel_vertices = [(x, y, z) for z, radius, center, edge in panel_rows
+                          for x, y in [(-radius, edge), (0.0, center), (radius, edge)]]
+        panel_faces = [(row, row + 3, row + 4, row + 1) for row in range(0, len(panel_vertices) - 3, 3)]
+        panel_faces += [(row + 1, row + 4, row + 5, row + 2) for row in range(0, len(panel_vertices) - 3, 3)]
+        surface(torso, "Рубашка между полами", panel_vertices, panel_faces, shirt)
+        for side in (-1, 1):
+            surface(torso, "Лацкан", [
+                (side * across * 0.90, 0.084, 0.461), (side * across * 1.16, 0.073, 0.448),
+                (side * across * 0.82, 0.113, 0.394), (side * across * 1.34, 0.098, 0.389),
+                (side * across * 0.63, 0.122, 0.344), (side * across * 1.07, 0.115, 0.354),
+                (side * across * 0.30, 0.121, point), (side * across * 0.52, 0.116, point + 0.018),
+            ], [(0, 1, 3, 2), (2, 3, 5, 4), (4, 5, 7, 6)],
+                stripe if identifier == "mikhail" else cuffs)
+        if identifier == "boss":
+            ochre_tie = palette("A78656", (0.83, 0.98, 1.08), 2)
+            tie_rows = [
+                (0.450, 0.014, 0.101), (0.412, 0.009, 0.122), (0.373, 0.011, 0.130),
+                (0.326, 0.014, 0.135), (0.267, 0.019, 0.132), (0.244, 0.022, 0.129),
+                (0.218, 0.003, 0.122),
+            ]
+            tie_vertices = [(side * radius, y, z) for z, radius, y in tie_rows for side in (-1, 1)]
+            tie_faces = [(i, i + 2, i + 3, i + 1) for i in range(0, len(tie_vertices) - 2, 2)]
+            surface(torso, "Галстук", tie_vertices, tie_faces, ochre_tie)
+            round_box(torso, "Нагрудный карман", (-0.103, 0.105, 0.335), (0.071, 0.008, 0.017), stripe)
+            round_box(torso, "Пропуск", (-0.113, 0.119, 0.312), (0.048, 0.006, 0.028),
+                      palette("BAAC8C", (0.92, 1.0), 1), (0, 0.03, 0.03), bevel=0.0)
+        elif identifier == "olya":
+            wicker = palette("AE8963", (0.77, 0.96, 1.06, 1.17), 7)
+            trim_front(torso, "Плетёный ремешок", [
+                (-0.136, 0.062, 0.444), (-0.104, 0.102, 0.384),
+                (-0.064, 0.123, 0.33), (0.019, 0.119, 0.23),
+                (0.117, 0.093, 0.11), (0.148, 0.073, 0.04),
+            ], 0.015, wicker)
+            round_box(torso, "Сумочка", (0.176, 0.007, 0.018), (0.137, 0.115, 0.165),
+                      wicker, (0.22, 0.13, -0.32))
+            round_box(torso, "Клапан сумочки", (0.181, 0.064, 0.048), (0.135, 0.019, 0.084),
+                      [wicker[2]], (0.07, 0.12, -0.32))
+            round_box(torso, "Застёжка сумочки", (0.176, 0.075, 0.024), (0.019, 0.012, 0.021),
+                      palette("AB8B58", (0.89, 1.0), 2), bevel=0.0)
+        else:
+            for side in (-1, 1):
+                round_box(torso, "Карман жилета", (side * 0.112, 0.101, 0.115),
+                          (0.103, 0.039, 0.129), jacket, (0, -side * 0.056, -side * 0.23))
+                round_box(torso, "Клапан кармана", (side * 0.111, 0.118, 0.167),
+                          (0.111, 0.023, 0.041), stripe, (0, -side * 0.056, -side * 0.23))
+                round_box(torso, "Заклёпка", (side * 0.112, 0.143, 0.165), (0.017, 0.007, 0.017), cuffs, bevel=0.0)
+            round_box(torso, "Накладной карман", (-0.127, 0.099, 0.295), (0.08, 0.021, 0.069),
+                      jacket, (0, 0.1, 0.2), bevel=0.0)
+            round_box(torso, "Крючок", (-0.112, 0.112, 0.287), (0.02, 0.008, 0.025), stripe, bevel=0.0)
+
+
 def make_body(identifier, spec, root):
     width = spec["build"]
     chef = identifier == "lida"
     track = identifier == "hero"
+    skirt = chef or spec.get("skirt", False)
+    short_sleeves = chef or spec.get("short_sleeves", False)
     skin = palette(spec["skin"], (0.81, 0.93, 1.0, 1.09), 2)
     jacket = palette(spec["jacket"], (0.85, 0.94, 1.0, 1.09), 5)
     cuffs = palette(spec["cuffs"])
@@ -296,12 +492,22 @@ def make_body(identifier, spec, root):
     apron = palette("633C43", (0.88, 0.95, 1.0, 1.10), 4)
     hips = empty("Hips_" + identifier, root, (0, 0, 0.92))
     torso = empty("Chest_" + identifier, hips)
-    upper_width = (0.177 if chef else 0.199) * width
-    loft(hips, "Брюки, верх" if not chef else "Юбка", [
-        (-0.383 if chef else -0.103, 0, 0, 0.182 * width if chef else 0.173 * width, 0.136 if chef else 0.104),
-        (-0.052, 0, 0, 0.177 * width if chef else 0.167 * width, 0.105 if chef else 0.095),
-        (0.082, 0, 0, 0.148 * width, 0.089),
-    ], pants, uneven=0.035)
+    upper_width = (0.177 if skirt else 0.199) * width
+    skirt_hem = spec.get("hem", -0.383)
+    if skirt and not chef:
+        bottom_width = (0.217 if identifier == "valentina" else 0.198) * width
+        loft(hips, "Юбка", [
+            (skirt_hem, 0, 0.022, bottom_width, 0.154),
+            (-0.178, 0, 0.019, bottom_width - 0.009, 0.156),
+            (-0.062, 0, 0.013, 0.185 * width, 0.134),
+            (0.072, 0, 0.004, 0.150 * width, 0.098),
+        ], pants, uneven=0.019)
+    else:
+        loft(hips, "Брюки, верх" if not chef else "Юбка", [
+            (skirt_hem if chef else -0.103, 0, 0, 0.182 * width if chef else 0.173 * width, 0.136 if chef else 0.104),
+            (-0.052, 0, 0, 0.177 * width if chef else 0.167 * width, 0.105 if chef else 0.095),
+            (0.082, 0, 0, 0.148 * width, 0.089),
+        ], pants, uneven=0.035)
     loft(torso, "Куртка" if not chef else "Блуза", [
         (0.022, 0, 0.005, 0.157 * width, 0.098),
         (0.076, 0, 0.005, 0.167 * width, 0.108),
@@ -323,7 +529,9 @@ def make_body(identifier, spec, root):
     head = empty("Head_" + identifier, torso, (0, 0.040 if track else 0.032, 0.542))
     make_face(head, identifier, spec)
 
-    if chef:
+    if identifier in FRIDAY_CAST:
+        friday_clothes(torso, identifier, spec, (jacket, cuffs, stripe, shirt))
+    elif chef:
         surface(torso, "Фартук", [
             (-0.168, 0.096, -0.306), (-0.144, 0.147, -0.312), (0.144, 0.147, -0.309), (0.167, 0.096, -0.302),
             (-0.148, 0.072, 0.104), (-0.132, 0.114, 0.100), (0.132, 0.114, 0.100), (0.148, 0.072, 0.104),
@@ -385,10 +593,11 @@ def make_body(identifier, spec, root):
             round_box(torso, "Клапан сумки", (-0.179, -0.087, 0.043), (0.139, 0.023, 0.099), [bag[3]], (0.12, -0.13, 0.14))
             round_box(torso, "Пряжка сумки", (-0.170, -0.103, 0.028), (0.04, 0.009, 0.029), zipper)
 
+    sleeve = palette(spec["sleeves"], (0.85, 0.93, 1.0, 1.11), 6) if "sleeves" in spec else jacket
     for side, suffix in ((-1, "L"), (1, "R")):
         arm = empty("Shoulder" + suffix + "_" + identifier, torso, (side * upper_width, 0, 0.407))
         elbow = empty("Elbow" + suffix + "_" + identifier, arm, (side * 0.039, 0.006, -0.240))
-        if chef:
+        if short_sleeves:
             loft(arm, "Короткий рукав", [
                 (-0.14, side * 0.024, 0.005, 0.057, 0.056),
                 (-0.105, side * 0.016, 0.005, 0.062, 0.061),
@@ -411,15 +620,15 @@ def make_body(identifier, spec, root):
                 (-0.093, side * 0.021, -0.005, 0.066, 0.065),
                 (-0.013, 0, 0, 0.073, 0.076),
                 (0.044, -side * 0.023, -0.001, 0.050, 0.053),
-            ], jacket, sides=10, uneven=0.06)
-        fore = skin if chef else jacket
+            ], sleeve, sides=10, uneven=0.06)
+        fore = skin if short_sleeves else sleeve
         loft(elbow, "Предплечье", [
             (-0.218, side * 0.012, 0.013, 0.033, 0.031),
-            (-0.178, side * 0.014, 0.010, 0.046 if not chef else 0.039, 0.044 if not chef else 0.04),
+            (-0.178, side * 0.014, 0.010, 0.039 if short_sleeves else 0.046, 0.04 if short_sleeves else 0.044),
             (-0.082, side * 0.011, 0.006, 0.05, 0.048),
             (0.025, 0, 0.001, 0.048, 0.048),
         ], fore, sides=10, uneven=0.05)
-        if not chef:
+        if not short_sleeves:
             loft(elbow, "Манжета", [
                 (-0.229, side * 0.012, 0.012, 0.034, 0.034),
                 (-0.2, side * 0.013, 0.012, 0.039, 0.038),
@@ -449,19 +658,19 @@ def make_body(identifier, spec, root):
         thigh = empty("Thigh" + suffix + "_" + identifier, hips, (side * 0.095 * width, 0, -0.015))
         shin = empty("Shin" + suffix + "_" + identifier, thigh, (side * 0.01, 0.012, -0.393))
         foot = empty("Foot" + suffix + "_" + identifier, shin, (side * 0.004, -0.018, -0.431))
-        leg = skin if chef else pants
+        leg = skin if skirt else pants
         loft(thigh, "Бедро", [
-            (-0.420, side * 0.010, 0.008, 0.067 if not chef else 0.049, 0.058 if not chef else 0.052),
-            (-0.304, side * 0.012, 0.003, 0.068 if not chef else 0.052, 0.067),
-            (-0.12, side * 0.003, 0.0, 0.085 if not chef else 0.075, 0.086),
+            (-0.420, side * 0.010, 0.008, 0.067 if not skirt else 0.049, 0.058 if not skirt else 0.052),
+            (-0.304, side * 0.012, 0.003, 0.068 if not skirt else 0.052, 0.067),
+            (-0.12, side * 0.003, 0.0, 0.085 if not skirt else 0.075, 0.086),
             (0.011, 0, -0.013, 0.085, 0.086),
         ], leg, sides=12, uneven=0.055)
         loft(shin, "Голень", [
-            (-0.431, side * 0.006, -0.018, 0.051 if not chef else 0.035, 0.053 if not chef else 0.04),
-            (-0.389, side * 0.006, -0.017, 0.059 if not chef else 0.039, 0.062 if not chef else 0.045),
-            (-0.247, side * 0.008, -0.023, 0.052 if not chef else 0.046, 0.06),
-            (-0.132, side * 0.005, -0.003, 0.065 if not chef else 0.057, 0.063),
-            (0.033, 0, 0.003, 0.067 if not chef else 0.05, 0.062),
+            (-0.431, side * 0.006, -0.018, 0.051 if not skirt else 0.035, 0.053 if not skirt else 0.04),
+            (-0.389, side * 0.006, -0.017, 0.059 if not skirt else 0.039, 0.062 if not skirt else 0.045),
+            (-0.247, side * 0.008, -0.023, 0.052 if not skirt else 0.046, 0.06),
+            (-0.132, side * 0.005, -0.003, 0.065 if not skirt else 0.057, 0.063),
+            (0.033, 0, 0.003, 0.067 if not skirt else 0.05, 0.062),
         ], leg, sides=12, uneven=0.058)
         if track:
             for offset in (0.0, 0.024):
@@ -482,6 +691,13 @@ def make_body(identifier, spec, root):
                 (-0.437, side * 0.005, -0.018, 0.036, 0.044),
                 (-0.356, side * 0.005, -0.017, 0.040, 0.049),
             ], pants, sides=10)
+        if identifier == "mikhail":
+            loft(shin, "Голенище сапога", [
+                (-0.426, side * 0.006, -0.018, 0.058, 0.065),
+                (-0.341, side * 0.008, -0.015, 0.061, 0.069),
+                (-0.208, side * 0.008, -0.018, 0.068, 0.070),
+                (-0.178, side * 0.001, -0.005, 0.068, 0.069),
+            ], shoe, sides=10, bands=lambda row, face: 0 if row == 2 else None)
         round_box(foot, "Подошва", (0, 0.041, -0.068), (0.12, 0.249, 0.025), sole, (0, 0, side * -0.11))
         loft(foot, "Кроссовок" if track else "Ботинок", [
             (-0.057, 0, 0.042, 0.057, 0.116),
@@ -498,7 +714,7 @@ def make_body(identifier, spec, root):
     return root
 
 
-def prepare_atlas():
+def prepare_atlas(filename):
     assert len(SWATCHES) <= TILES * TILES, "Palette does not fit on atlas"
     texture_random = random.Random(493)
     rows = []
@@ -519,7 +735,7 @@ def prepare_atlas():
     def chunk(tag, payload):
         return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
 
-    atlas = ART / "cloth_and_skin.png"
+    atlas = ART / filename
     atlas.write_bytes(
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">2I5B", ATLAS_PX, ATLAS_PX, 8, 2, 0, 0, 0))
@@ -571,19 +787,28 @@ def export(root, identifier):
                              export_texcoords=True, export_normals=True, export_materials="EXPORT")
 
 
-def main():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+def build_batch(roster, atlas, row=0):
+    SWATCHES.clear()
+    PALETTE.clear()
+    RANDOM.seed(82)
     roots = {}
-    for identifier, spec in ROSTER.items():
+    for identifier, spec in roster.items():
         root = empty("Rig_" + identifier)
         root.scale = (spec["scale"],) * 3
         root["character"] = spec["name"]
         roots[identifier] = make_body(identifier, spec, root)
-    material = prepare_atlas()
+    material = prepare_atlas(atlas)
     for index, (identifier, root) in enumerate(roots.items()):
         group_parts(root, material)
         export(root, identifier)
-        root.location.x = index * 1.05 - 1.575
+        root.location = (index * 1.05 - 1.575 + row * 0.50, -row * 0.93, 0)
+    return roots
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    roots = build_batch(ROSTER, "cloth_and_skin.png")
+    build_batch(FRIDAY_CAST, "friday_cloth_and_skin.png", row=1)
 
     bpy.ops.object.select_all(action="DESELECT")
     roots["hero"].select_set(True)
@@ -593,8 +818,11 @@ def main():
             if area.type == "VIEW_3D":
                 area.spaces.active.shading.type = "MATERIAL"
                 area.spaces.active.region_3d.view_location = (0, 0, 0.91)
-                area.spaces.active.region_3d.view_distance = 5
+                area.spaces.active.region_3d.view_distance = 6.8
                 area.spaces.active.region_3d.view_rotation = Euler((math.radians(83), 0, math.radians(167))).to_quaternion()
+    for image in bpy.data.images:
+        if image.packed_file:
+            image.filepath = "//" + Path(image.filepath).name
     bpy.context.scene.unit_settings.system = "METRIC"
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(ART / "roster.blend"), compress=True)

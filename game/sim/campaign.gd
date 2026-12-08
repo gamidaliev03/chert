@@ -216,7 +216,7 @@ func intro_line() -> String:
 
 func intro_requirements() -> Dictionary:
 	return {
-		"job": not progress.employed or not progress.job_decision.is_empty(),
+		"job": not progress.employed,
 		"obligation": _made_obligation(),
 		"distrust": not progress.distrust.is_empty() or not state.get("personal_distrust", {}).is_empty() or not reputation.data.decisions.is_empty(),
 	}

@@ -75,6 +75,7 @@ func issue(lender: String, borrower: String, kind: String, amount: int, minute: 
 		"id": id, "lender": lender, "borrower": borrower, "guarantor": guarantor,
 		"kind": kind, "principal": amount, "original": amount,
 		"interest": floori(amount * float(rules.fee) / 100.0),
+		"site": str(terms.get("site", "")),
 		"issued": minute, "due": minute + int(rules.term), "accrued": minute,
 		"collateral": str(terms.get("collateral", "")), "closed": "",
 		"closed_at": -1, "settled_on_time": false, "restructured": false, "services": [],

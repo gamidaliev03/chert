@@ -9,6 +9,7 @@ const CITY_STARTS := [390, 420, 450, 480, 510, 540, 570, 600, 630, 660, 690, 720
 const REGIONAL_STARTS := [390, 720, 1050]
 const LOCAL_STARTS := [430, 550, 670, 790, 910, 1030, 1150, 1270, 1340]
 const FERRY_STARTS := [420, 660, 900, 1140, 1350]
+const RAIL_STARTS := [360, 450, 540, 630, 720, 810, 900, 990, 1080, 1170, 1260, 1350]
 const VILLAGE_LOOPS := {
 	"brod": ["lipki", "zavodskoe", "klyuchi"],
 	"yar": ["berezovka", "krutoy_log", "plotina"],
@@ -42,6 +43,9 @@ func _init(shared: Dictionary) -> void:
 			[0, 20, 43, 69, 98], [0, 23, 46, 72, 98])
 	_add_route("ferry", "ferry", 180, 12, FERRY_STARTS,
 		["brod_pier", "advokatura_pier", "brod_pier"], [0, 28, 82], [0, 54, 82])
+	_add_route("commuter_rail", "train", 75, 48, RAIL_STARTS,
+		["brod_rail_station", "zavodskoe_rail_station", "brod_rail_station"],
+		[0, 28, 67], [0, 39, 67])
 
 func trips(from: String, minute: int) -> Array[Dictionary]:
 	var best: Dictionary = {}

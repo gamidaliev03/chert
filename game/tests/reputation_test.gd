@@ -3,6 +3,7 @@ extends SceneTree
 const Reputation = preload("res://sim/reputation.gd")
 const Dinner = preload("res://sim/dinner.gd")
 const Campaign = preload("res://sim/campaign.gd")
+const Mayor = preload("res://sim/mayor.gd")
 
 var failures: int
 
@@ -97,6 +98,15 @@ func _finish() -> void:
 			_check(not campaign.apply("reputation_check"), "Money and 19 settlements do not unlock the title")
 			campaign.ledger.transfer("hero", "dock", 100000, "test_spend")
 		rep.request_credit(place.id, service.id, "clerk")
+		if place.id == "bereg":
+			var mayor := Mayor.new(campaign.state)
+			mayor.advance(Mayor.ACTIVE_SECONDS)
+			for brewery in Mayor.BREWERIES:
+				mayor.visit_brewery(brewery)
+			mayor.accept_deal()
+			for brewery in Mayor.BREWERIES:
+				mayor.verify_brewery(brewery)
+			_check(mayor.resolve("betray"), "Kunis also requires the final choice with the mayor")
 	_check(rep.count() == 20 and rep.won(), "Twenty closures wins with the empty wallet")
 	_check(rep.win_scene().settlement == "kosa", "End scene carries the final real refusal site")
 	_check(campaign.apply("reputation_check") and campaign.ending_title() == "ЧЁРТ", "One reputation condition awards the main win")

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Population = preload("res://sim/population.gd")
+const MAYOR_SETTLEMENT := "bereg"
 const REQUIRED_ACTS := 2
 const REFUSAL_SCORE := 3
 const CIRCLES := ["commerce", "neighbors", "gathering"]
@@ -24,7 +25,8 @@ const NAMED_SITES := {
 	"yar": [["pier_cafe", "Пирсовая закусочная", true], ["fish_market", "Рыбный рынок", true], ["sawmill", "Лесопилка", true]],
 	"plyos": [["guesthouse", "Лыжная гостиница", true], ["banya", "Баня на перевале", true], ["depot", "Автовокзал", true]],
 	"tumannyi_log": [["parts", "Рынок запчастей", true], ["garages", "Гаражный ряд", true], ["canal_cafe", "Кафе у канала", true]],
-	"bereg": [["hotel", "Гостиница у моря", true], ["club", "Клуб на набережной", true], ["food_court", "Фудкорт", true]],
+	"bereg": [["hotel", "Гостиница у моря", true], ["club", "Клуб на набережной", true], ["food_court", "Фудкорт", true],
+		["mayor_office", "Мэрия Куниса", false], ["old_brewery", "Старая варка", true], ["pier_brewery", "Пивоварня у пирса", true]],
 }
 
 var data: Dictionary
@@ -198,8 +200,13 @@ func map() -> Array[Dictionary]:
 			"red_sites": red_sites, "sites": locations_sites, "required_sites": 1,
 			"acts": details.acts.size(), "required_acts": REQUIRED_ACTS, "circles": details.circles,
 			"refused": not details.refusal.is_empty(),
+			"special_pending": settlement == MAYOR_SETTLEMENT and not _mayor_condition(),
 		})
 	return result
+
+func local_requirements_met(settlement: String) -> bool:
+	var details := _criteria(settlement)
+	return details.acts.size() >= REQUIRED_ACTS and not details.refusal.is_empty() and not details.story.is_empty()
 
 func count() -> int:
 	return data.qualified.size()
@@ -222,6 +229,8 @@ func denied_greeting(settlement: String, resident: String) -> bool:
 func _qualify(settlement: String, active_refusal: Dictionary = {}) -> void:
 	if data.qualified.has(settlement):
 		return
+	if settlement == MAYOR_SETTLEMENT and not _mayor_condition():
+		return
 	var details := _criteria(settlement)
 	if details.acts.size() < REQUIRED_ACTS or details.refusal.is_empty() or details.story.is_empty():
 		return
@@ -234,6 +243,9 @@ func _qualify(settlement: String, active_refusal: Dictionary = {}) -> void:
 	}
 	if last_settlement:
 		data.final = active_refusal.duplicate()
+
+func _mayor_condition() -> bool:
+	return bool(state.get("mayor", {}).get("betrayed", false))
 
 func _criteria(settlement: String) -> Dictionary:
 	var acts: Dictionary = {}

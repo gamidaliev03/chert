@@ -1,0 +1,144 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="PackedScene" path="res://art/canon_club/polnoch.glb" id="1"]
+
+[sub_resource type="BoxShape3D" id="C0"]
+size = Vector3(7.560, 4.960, 0.280)
+
+[sub_resource type="BoxShape3D" id="C1"]
+size = Vector3(2.380, 4.960, 0.280)
+
+[sub_resource type="BoxShape3D" id="C2"]
+size = Vector3(7.560, 4.960, 0.250)
+
+[sub_resource type="BoxShape3D" id="C3"]
+size = Vector3(2.380, 4.960, 0.250)
+
+[sub_resource type="BoxShape3D" id="C4"]
+size = Vector3(2.660, 1.920, 0.290)
+
+[sub_resource type="BoxShape3D" id="C5"]
+size = Vector3(2.660, 1.920, 0.290)
+
+[sub_resource type="BoxShape3D" id="C6"]
+size = Vector3(0.260, 4.960, 4.830)
+
+[sub_resource type="BoxShape3D" id="C7"]
+size = Vector3(0.260, 4.960, 2.180)
+
+[sub_resource type="BoxShape3D" id="C8"]
+size = Vector3(0.260, 4.960, 1.440)
+
+[sub_resource type="BoxShape3D" id="C9"]
+size = Vector3(0.260, 2.400, 1.230)
+
+[sub_resource type="BoxShape3D" id="C10"]
+size = Vector3(12.600, 0.200, 5.000)
+
+[sub_resource type="BoxShape3D" id="C11"]
+size = Vector3(12.600, 0.090, 5.000)
+
+[sub_resource type="BoxShape3D" id="C12"]
+size = Vector3(0.100, 2.630, 0.900)
+
+[sub_resource type="BoxShape3D" id="C13"]
+size = Vector3(0.100, 2.630, 0.900)
+
+[sub_resource type="BoxShape3D" id="C14"]
+size = Vector3(0.220, 3.360, 3.200)
+
+[sub_resource type="BoxShape3D" id="C15"]
+size = Vector3(3.000, 0.160, 0.650)
+
+[sub_resource type="BoxShape3D" id="C16"]
+size = Vector3(2.900, 1.040, 0.350)
+
+[node name="Polnoch" type="Node3D"]
+
+[node name="Building" parent="." instance=ExtResource("1")]
+
+[node name="Solid" type="StaticBody3D" parent="."]
+
+[node name="Box00" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-2.520, 2.480, 2.400)
+shape = SubResource("C0")
+
+[node name="Box01" type="CollisionShape3D" parent="Solid"]
+position = Vector3(5.110, 2.480, 2.400)
+shape = SubResource("C1")
+
+[node name="Box02" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-2.520, 2.480, -2.400)
+shape = SubResource("C2")
+
+[node name="Box03" type="CollisionShape3D" parent="Solid"]
+position = Vector3(5.110, 2.480, -2.400)
+shape = SubResource("C3")
+
+[node name="Box04" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.590, 4.000, 2.400)
+shape = SubResource("C4")
+
+[node name="Box05" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.590, 4.000, -2.400)
+shape = SubResource("C5")
+
+[node name="Box06" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-6.170, 2.480, 0.000)
+shape = SubResource("C6")
+
+[node name="Box07" type="CollisionShape3D" parent="Solid"]
+position = Vector3(6.170, 2.480, 1.330)
+shape = SubResource("C7")
+
+[node name="Box08" type="CollisionShape3D" parent="Solid"]
+position = Vector3(6.170, 2.480, -1.690)
+shape = SubResource("C8")
+
+[node name="Box09" type="CollisionShape3D" parent="Solid"]
+position = Vector3(6.170, 3.760, -0.360)
+shape = SubResource("C9")
+
+[node name="Box10" type="CollisionShape3D" parent="Solid"]
+position = Vector3(0.000, 4.850, 0.000)
+shape = SubResource("C10")
+
+[node name="Box11" type="CollisionShape3D" parent="Solid"]
+position = Vector3(0.000, -0.045, 0.000)
+shape = SubResource("C11")
+
+[node name="Box12" type="CollisionShape3D" parent="Solid"]
+position = Vector3(1.500, 1.320, 1.960)
+shape = SubResource("C12")
+
+[node name="Box13" type="CollisionShape3D" parent="Solid"]
+position = Vector3(3.680, 1.320, 1.960)
+shape = SubResource("C13")
+
+[node name="Box14" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.600, 1.680, -0.400)
+shape = SubResource("C14")
+
+[node name="Box15" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.820, 1.050, 1.380)
+shape = SubResource("C15")
+
+[node name="Box16" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.820, 0.520, 1.210)
+shape = SubResource("C16")
+
+[node name="Entrance" type="Marker3D" parent="."]
+position = Vector3(2.59, 0, 3.2)
+
+[node name="InteriorSocket" type="Marker3D" parent="."]
+position = Vector3(2.59, 0, -3.05)
+
+[node name="SideEntrance" type="Marker3D" parent="."]
+position = Vector3(6.85, 0, -0.36)
+
+[node name="EntryLight" type="OmniLight3D" parent="."]
+position = Vector3(2.62, 2.40, 1.55)
+light_color = Color(1, 0.72, 0.43, 1)
+light_energy = 1.55
+omni_range = 4.5
+shadow_enabled = false

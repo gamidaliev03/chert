@@ -1,10 +1,11 @@
 extends Node3D
 
 const WORN := preload("res://world/worn_surface.gdshader")
+const POLNOCH := preload("res://art/canon_club/polnoch.tscn")
 
 const PLACES := {
 	"home": {
-		"origin": Vector3(-130, 0, -880),
+		"origin": Vector3(-130, 0, -14880),
 		"door": Vector3(-8.15, 0, 207.45),
 		"spawn": Vector3(0, 0.02, 2.20),
 		"exit": Vector3(0, 0, 3.60),
@@ -17,7 +18,7 @@ const PLACES := {
 		},
 	},
 	"office": {
-		"origin": Vector3(-185, 0, -879),
+		"origin": Vector3(-185, 0, -14879),
 		"door": Vector3(-9.00, 0, 143.70),
 		"spawn": Vector3(0, 0.02, 3.12),
 		"exit": Vector3(0, 0, 4.55),
@@ -29,7 +30,7 @@ const PLACES := {
 		},
 	},
 	"club": {
-		"origin": Vector3(-245, 0, -881),
+		"origin": Vector3(-245, 0, -14881),
 		"door": Vector3(-11.00, 0, 79.70),
 		"spawn": Vector3(0, 0.02, 4.65),
 		"exit": Vector3(0, 0, 6.15),
@@ -112,7 +113,9 @@ func place_at(at: Vector3) -> String:
 
 func open(place: String, inside: bool) -> void:
 	var key := _door_id(place, inside)
-	var leaf: Node3D = _doors[key]
+	var leaf: Node3D = _doors.get(key)
+	if not is_instance_valid(leaf):
+		return
 	if _door_tweens.has(key):
 		_door_tweens[key].kill()
 	var motion := create_tween()
@@ -158,31 +161,24 @@ func _build_exteriors() -> void:
 	_box("office_green", office + Vector3(0, 2.72, 0.63), Vector3(3.48, 0.13, 1.65))
 	_box("office_green", office + Vector3(0, 3.4, 0.335), Vector3(6.11, 0.59, 0.17))
 	_text("БРОД · СЕРВИС", office + Vector3(0, 3.405, 0.431), 0.011, 44, "#f1e4c6")
-	_text("ОФИС   •   ВХОД", office + Vector3(0, 2.92, 0.407), 0.009, 23, "#3b4742")
+	_text("СКОРАЯ ПОМОЩЬ   •   ВХОД", office + Vector3(0, 2.92, 0.407), 0.009, 23, "#3b4742")
 	_window(office + Vector3(-2.24, 1.76, 0.25), 1.72, 1.36, "tinted_glass")
 	_window(office + Vector3(2.24, 1.76, 0.25), 1.72, 1.36, "tinted_glass")
 	_planter(office + Vector3(-1.45, 0, 0.86), "concrete")
-	_sign_post(Vector3(-2.3, 0, 150.0), "ОФИС", "office_green")
+	_sign_post(Vector3(-2.3, 0, 150.0), "СКОРАЯ ПОМОЩЬ", "office_green")
 	_path(Vector3(-9.0, 0, 147.25), Vector2(1.84, 8.4))
 	_path(Vector3(-4.05, 0, 151.10), Vector2(10.1, 1.77))
 	_lamp(office + Vector3(1.05, 2.54, 0.71), "#ffe0a9", 2.60, 0.36)
 
-	var club := door("club") - Vector3(0, 0, 0.71)
-	_shell_exterior(club, 12.0, 10.0, 4.69, "brick", "rubber")
-	_door_frame(club, "club", false, "red_metal")
-	_box("rubber", club + Vector3(0, 2.64, 0.72), Vector3(3.4, 0.19, 1.89))
-	_box("rubber", club + Vector3(0, 3.56, 0.35), Vector3(7.10, 0.79, 0.18))
-	_box("club_glow", club + Vector3(0, 3.13, 0.47), Vector3(7.19, 0.061, 0.048))
-	_text("КРАСНАЯ ЛИНИЯ", club + Vector3(0, 3.55, 0.451), 0.010, 51, "#fcc0a5")
-	_text("КЛУБ   •   ВХОД В 18:00", club + Vector3(0, 2.89, 0.379), 0.0075, 25, "#f2c5aa")
-	for x in [-3.63, 3.63]:
-		_window(club + Vector3(x, 1.81, 0.252), 1.58, 1.09, "club_wall")
-	_box("walnut", club + Vector3(2.20, 0.50, 0.76), Vector3(0.80, 1.0, 0.29))
-	_text("СЕГОДНЯ\nОТКРЫТИЕ", club + Vector3(2.20, 0.60, 0.917), 0.007, 27, "#e3bfaa")
-	_sign_post(Vector3(-2.34, 0, 85.6), "КЛУБ", "red_metal")
+	var frontage := POLNOCH.instantiate() as Node3D
+	add_child(frontage)
+	var approach := frontage.get_node("Entrance") as Marker3D
+	frontage.position = door("club") - approach.position
+	var socket := frontage.get_node("InteriorSocket") as Marker3D
+	frontage.set_meta("club_exit_world", socket.global_position)
+	_sign_post(Vector3(-2.34, 0, 85.6), "ПОЛНОЧЬ", "red_metal")
 	_path(Vector3(-11, 0, 82.26), Vector2(1.94, 6.35))
 	_path(Vector3(-5.28, 0, 85.13), Vector2(11.64, 1.77))
-	_lamp(club + Vector3(0, 2.52, 0.72), "#ef847f", 3.03, 0.55)
 
 
 func _shell_exterior(face: Vector3, width: float, depth: float, height: float, paint: String, coping: String) -> void:

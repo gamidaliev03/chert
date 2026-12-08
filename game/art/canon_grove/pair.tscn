@@ -1,0 +1,8 @@
+[gd_scene load_steps=3 format=3]
+[ext_resource type="PackedScene" path="res://art/canon_grove/birch.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://art/canon_grove/pine.tscn" id="2"]
+[node name="TreePair" type="Node3D"]
+[node name="Birch" parent="." instance=ExtResource("1")]
+position = Vector3(-5.1, 0, 0)
+[node name="Pine" parent="." instance=ExtResource("2")]
+position = Vector3(5.1, 0, -1.6)

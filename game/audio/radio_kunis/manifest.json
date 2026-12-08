@@ -1,0 +1,153 @@
+{
+  "station": "КУНИС",
+  "locale": "ru-RU",
+  "rotation_ids": [
+    "ident",
+    "market",
+    "shawarma",
+    "ferry",
+    "taxi",
+    "jingle",
+    "bridge",
+    "market",
+    "purse",
+    "ferry",
+    "licensed/backbay"
+  ],
+  "event_clips": {
+    "radio.creditor.overdue": "debt_greeting"
+  },
+  "clips": {
+    "ident": {
+      "path": "res://audio/radio_kunis/ident.ogg",
+      "title": "Солнечный Брод слушает",
+      "kind": "presenter",
+      "caption": "Радио «Кунис». Солнечный Брод слушает. Кое-кто даже на работе.",
+      "duration_seconds": 5.2,
+      "bytes": 27435,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -17.23,
+      "true_peak_dbtp": -1.63
+    },
+    "bridge": {
+      "path": "res://audio/radio_kunis/bridge.ogg",
+      "title": "Водитель встретил кума",
+      "kind": "presenter",
+      "caption": "На мосту пробка. Передний водитель встретил кума. Оба вышли обняться. За ними уже тоже все познакомились.",
+      "duration_seconds": 8.6,
+      "bytes": 43449,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -18.24,
+      "true_peak_dbtp": -1.33
+    },
+    "shawarma": {
+      "path": "res://audio/radio_kunis/shawarma.ogg",
+      "title": "Часы у мангала",
+      "kind": "presenter",
+      "caption": "Объявление. Шаурма и ломбард работают в разные часы. Кто ночью оставил часы у мангала, заберите. Ваш лаваш остывает.",
+      "duration_seconds": 9.4,
+      "bytes": 47182,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -18.16,
+      "true_peak_dbtp": -1.54
+    },
+    "taxi": {
+      "path": "res://audio/radio_kunis/taxi.ogg",
+      "title": "Три Садовых",
+      "kind": "presenter",
+      "caption": "Такси на Садовую, семь, подъехало. У нас три Садовых. Пассажир, выйдите и кашляните. Шофёр слушает.",
+      "duration_seconds": 8.3,
+      "bytes": 43095,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -17.79,
+      "true_peak_dbtp": -1.46
+    },
+    "purse": {
+      "path": "res://audio/radio_kunis/purse.ogg",
+      "title": "Бюро находок",
+      "kind": "presenter",
+      "caption": "У остановки нашли барсетку. Внутри три расписки и билет на автобус. Нашедший просит считать, что он ничего не находил.",
+      "duration_seconds": 8.4,
+      "bytes": 45173,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -17.79,
+      "true_peak_dbtp": -1.54
+    },
+    "debt_greeting": {
+      "path": "res://audio/radio_kunis/debt_greeting.ogg",
+      "title": "Привет Артёму",
+      "kind": "caller",
+      "caption": "Хочу передать привет Артёму. Отдай долг, сука!",
+      "duration_seconds": 4.0,
+      "bytes": 19456,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -18.01,
+      "true_peak_dbtp": -1.55
+    },
+    "jingle": {
+      "path": "res://audio/radio_kunis/jingle.ogg",
+      "title": "Позывные КУНИС",
+      "kind": "jingle",
+      "caption": "♪ Позывные КУНИС",
+      "duration_seconds": 3.169,
+      "bytes": 10589,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -15.94,
+      "true_peak_dbtp": -1.87
+    },
+    "market": {
+      "path": "res://audio/radio_kunis/market.ogg",
+      "title": "Мимо рынка",
+      "kind": "music",
+      "caption": "♪ Мимо рынка",
+      "duration_seconds": 18.2,
+      "bytes": 70946,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -19.22,
+      "true_peak_dbtp": -2.66
+    },
+    "ferry": {
+      "path": "res://audio/radio_kunis/ferry.ogg",
+      "title": "Крайний паром",
+      "kind": "music",
+      "caption": "♪ Крайний паром",
+      "duration_seconds": 25.8,
+      "bytes": 70880,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "loudness_lufs": -20.17,
+      "true_peak_dbtp": -4.49
+    },
+    "licensed/backbay": {
+      "path": "res://audio/radio_kunis/licensed/backbay.ogg",
+      "title": "Backbay Lounge",
+      "kind": "music",
+      "caption": "♪ Backbay Lounge · Kevin MacLeod (incompetech.com) · радиомонтаж · CC BY 3.0 · creativecommons.org/licenses/by/3.0/",
+      "duration_seconds": 42.0,
+      "bytes": 202345,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis",
+      "source": "https://commons.wikimedia.org/wiki/File:Backbay_Lounge_(ISRC_USUAN1700068).mp3",
+      "license": "https://creativecommons.org/licenses/by/3.0/",
+      "modifications": "Первые 42 секунды, плавное начало и окончание, нормализация и моно."
+    }
+  }
+}

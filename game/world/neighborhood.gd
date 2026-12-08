@@ -1,5 +1,7 @@
 extends Node3D
 
+const BILL := preload("res://props/check_folder.glb")
+
 const PALETTE := {
 	"asphalt": "#494c4e", "road_patch": "#535355", "road_line": "#a79779",
 	"concrete": "#928d86", "curb": "#b0a69a", "joint": "#77756c", "grass": "#746e47",
@@ -35,7 +37,7 @@ var _materials := {}
 var _mesh_bank := {}
 var _physics: StaticBody3D
 var _env: Environment
-var _sky: ProceduralSkyMaterial
+var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _last_sky_hour := -100.0
 var _window_colors: Array[StandardMaterial3D] = []
@@ -76,9 +78,10 @@ func set_hour(hour: float) -> void:
 		lamp.light_energy = lamplight * 1.5
 	if absf(hour - _last_sky_hour) >= 0.08:
 		_last_sky_hour = hour
-		_sky.sky_top_color = Color("#19283f").lerp(Color("#8095a3"), day).lerp(Color("#938a9b"), dusk * 0.35)
-		_sky.sky_horizon_color = Color("#40435a").lerp(Color("#d7c7b9"), day).lerp(Color("#bd9489"), dusk * 0.56)
-		_sky.ground_horizon_color = _sky.sky_horizon_color
+		_sky.set_shader_parameter("zenith", Color("#19283f").lerp(Color("#8095a3"), day).lerp(Color("#938a9b"), dusk * 0.35))
+		_sky.set_shader_parameter("horizon", Color("#40435a").lerp(Color("#d7c7b9"), day).lerp(Color("#bd9489"), dusk * 0.56))
+		_sky.set_shader_parameter("daylight", day)
+		_sky.set_shader_parameter("dusk", dusk)
 	_sun.light_energy = lerpf(0.12, 0.74, day)
 	_sun.light_color = Color("#9cabcb").lerp(Color("#ffd2a1"), day)
 	_sun.rotation_degrees = Vector3(lerpf(-19.0, -53.0, day), -46.0 + (hour - 12.0) * 4.0, 0.0)
@@ -96,9 +99,10 @@ func set_table_scene(food: bool, check_on_table: bool) -> void:
 func _lighting() -> void:
 	_env = Environment.new()
 	var sky_instance := Sky.new()
-	_sky = ProceduralSkyMaterial.new()
-	_sky.sun_angle_max = 0.0
-	_sky.ground_bottom_color = Color("#6b706f")
+	_sky = ShaderMaterial.new()
+	_sky.shader = preload("res://art/canon_sky/valley.gdshader")
+	_sky.set_shader_parameter("evening_valley", preload("res://art/canon_sky/evening_valley.jpg"))
+	_sky.set_shader_parameter("ground", Color("#6b706f"))
 	sky_instance.sky_material = _sky
 	_env.sky = sky_instance
 	_env.background_mode = Environment.BG_SKY
@@ -163,7 +167,7 @@ func _street() -> void:
 	_apartment(Vector3(-13.0, 0, 116), 5, 6, "panel")
 	_apartment(Vector3(-9.2, 0, 162), 4, 4, "cream")
 	_apartment(Vector3(25.0, 0, 183), 4, 5, "panel", PI)
-	_apartment(Vector3(-8.0, 0, HOME_Z + 6.5), 5, 5, "panel_dark")
+	_apartment(Vector3(-8.0, 0, HOME_Z + 8.6), 5, 5, "panel_dark")
 	_shop(Vector3(-7.0, 0, HOME_Z - 0.8), Vector3(5.2, 3.0, 5.0), "green", "САДОВАЯ, 12", "ПОДЪЕЗД  2")
 	for z in [11.9, 31.0, 62.0, 83.0, 110.0, 151.0, 175.5, 194.0, 214.0]:
 		_tree(Vector3(-3.5, 0, z), _seed.randf_range(0.91, 1.17))
@@ -389,16 +393,9 @@ func _interior() -> void:
 
 
 func _side_wall_detail() -> void:
-	var spin := Basis(Vector3.UP, -PI * 0.5)
+	add_child(preload("res://art/canon_print/prints.gd").new())
 	for z in [-4.1, -1.7, 0.7]:
-		var frame := Vector3(6.198, 2.28, z)
-		_mesh_stamp("box", "wood", frame, Vector3(1.72, 1.03, 0.106), spin)
-		_mesh_stamp("box", "paper", frame + Vector3.LEFT * 0.06, Vector3(1.61, 0.92, 0.019), spin)
-		_mesh_stamp("box", "ridge", frame + Vector3(-0.071, 0.048, 0), Vector3(1.43, 0.68, 0.013), spin)
-		_mesh_stamp("box", "leaf_c", frame + Vector3(-0.080, -0.14, 0), Vector3(1.43, 0.18, 0.014), spin)
-		_mesh_stamp("cone", "mountain", frame + Vector3(-0.089, -0.011, 0.25), Vector3(0.89, 0.61, 0.028), spin)
-		_mesh_stamp("cone", "stone", frame + Vector3(-0.092, -0.12, -0.32), Vector3(0.68, 0.30, 0.023), spin)
-		_mesh_stamp("box", "road_line", frame + Vector3(-0.095, -0.334, 0), Vector3(1.04, 0.013, 0.009), spin)
+		_block("wood", Vector3(6.165, 2.28, z), Vector3(0.15, 1.49, 0.78))
 	for z in [2.45, -5.72]:
 		var base := Vector3(6.04, 0.25, z)
 		_block("wood", base, Vector3(0.30, 0.50, 0.57))
@@ -506,10 +503,10 @@ func _place_table_props() -> void:
 	_check_props = Node3D.new()
 	_check_props.name = "DinnerBill"
 	add_child(_check_props)
-	_prop(_check_props, "box", "tin", Vector3(3.10, TABLE_HEIGHT + 0.008, -1.29), Vector3(0.20, 0.017, 0.26))
-	_prop(_check_props, "box", "paper", Vector3(3.10, TABLE_HEIGHT + 0.018, -1.29), Vector3(0.151, 0.009, 0.22))
-	for index in 4:
-		_prop(_check_props, "box", "stone", Vector3(3.10, TABLE_HEIGHT + 0.023, -1.351 + index * 0.039), Vector3(0.097, 0.002, 0.007))
+	var bill := BILL.instantiate() as Node3D
+	bill.position = Vector3(2.87, TABLE_HEIGHT + 0.012, -1.22)
+	bill.rotation.y = 0.5
+	_check_props.add_child(bill)
 	set_table_scene(false, false)
 
 

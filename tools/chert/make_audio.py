@@ -29,7 +29,7 @@ def encode(samples, output):
 def effects(folder):
     length = {
         "street": 12, "room": 10, "engine": 8, "bus": 2.25, "terminal": 0.43,
-        "door": 0.38, "plate": 0.36, "step_in": 0.21, "step_out": 0.19, "rain": 9,
+        "phone_ring": 0.75, "door": 0.38, "plate": 0.36, "step_in": 0.21, "step_out": 0.19, "rain": 9,
     }
     for name, duration in length.items():
         rng = random.Random(name)
@@ -53,7 +53,7 @@ def effects(folder):
                 rumble = 0.22 * math.sin(TAU * (54 * t + 4.1 * t * t))
                 vent = 0.64 * noise * (math.exp(-7.1 * (t - 0.41)) if t > 0.41 else 0.0)
                 value = vent + rumble * math.exp(-1.05 * t) + bass * 0.95
-            elif name == "terminal":
+            elif name in ("terminal", "phone_ring"):
                 value = 0.36 * math.sin(TAU * (886 * t if t < 0.115 else 1080 * t)) * math.exp(-6.0 * t)
             elif name == "door":
                 value = (bass * 1.1 + 0.18 * math.sin(TAU * (116 + t * 74) * t)) * math.exp(-9 * t)
