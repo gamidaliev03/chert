@@ -11,7 +11,7 @@ target="$(cd "$target" && pwd)"
 versioned="$target/builds/$stamp"
 mkdir -p "$versioned"
 
-log="$(mktemp -t chert-godot)"
+log="$(mktemp "${TMPDIR:-/tmp}/chert-godot.XXXXXXXX")"
 trap 'rm -f "$log"' EXIT
 run_godot() {
     if ! "$engine" --headless --path "$repo/game" "$@" >"$log" 2>&1; then
