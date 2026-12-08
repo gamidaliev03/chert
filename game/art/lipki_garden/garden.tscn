@@ -1,0 +1,136 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="PackedScene" path="res://art/lipki_garden/garden.glb" id="1"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(9.4, 0.18, 6.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_west_run"]
+size = Vector3(4.36, 1.075, 0.16)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_east_run"]
+size = Vector3(3.32, 1.075, 0.16)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_side"]
+size = Vector3(0.145, 1.075, 6.56)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gate"]
+size = Vector3(0.11, 1.025, 1.13)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gatepost"]
+size = Vector3(0.136, 1.18, 0.136)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_logpile"]
+size = Vector3(1.83, 1.438, 0.94)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bench"]
+size = Vector3(0.485, 0.485, 1.36)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_onions"]
+size = Vector3(1.845, 0.168, 1.233)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cabbage"]
+size = Vector3(2.003, 0.168, 1.204)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tomatoes"]
+size = Vector3(2.108, 0.168, 1.265)
+
+[node name="LipkiGarden" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("1")]
+
+[node name="Solid" type="StaticBody3D" parent="."]
+
+[node name="PlotFloor" type="CollisionShape3D" parent="Solid"]
+position = Vector3(0, -0.09, 0)
+shape = SubResource("BoxShape3D_ground")
+
+[node name="StreetFenceWest" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-2.34, 0.5375, 3.21)
+shape = SubResource("BoxShape3D_west_run")
+
+[node name="StreetFenceEast" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.86, 0.5375, 3.21)
+shape = SubResource("BoxShape3D_east_run")
+
+[node name="BackFenceWest" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-2.34, 0.5375, -3.21)
+shape = SubResource("BoxShape3D_west_run")
+
+[node name="BackFenceEast" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.86, 0.5375, -3.21)
+shape = SubResource("BoxShape3D_east_run")
+
+[node name="WestFence" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-4.53, 0.5375, 0)
+shape = SubResource("BoxShape3D_side")
+
+[node name="EastFence" type="CollisionShape3D" parent="Solid"]
+position = Vector3(4.53, 0.5375, 0)
+shape = SubResource("BoxShape3D_side")
+
+[node name="OpenGateLeaf" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.215, 0.5125, 2.61)
+shape = SubResource("BoxShape3D_gate")
+
+[node name="EntrancePostLeft" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.19, 0.59, 3.2)
+shape = SubResource("BoxShape3D_gatepost")
+
+[node name="EntrancePostRight" type="CollisionShape3D" parent="Solid"]
+position = Vector3(1.24, 0.59, 3.2)
+shape = SubResource("BoxShape3D_gatepost")
+
+[node name="RearPostLeft" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-0.21, 0.59, -3.2)
+shape = SubResource("BoxShape3D_gatepost")
+
+[node name="RearPostRight" type="CollisionShape3D" parent="Solid"]
+position = Vector3(1.23, 0.59, -3.2)
+shape = SubResource("BoxShape3D_gatepost")
+
+[node name="Woodpile" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-3.35, 0.719, 0.066)
+shape = SubResource("BoxShape3D_logpile")
+
+[node name="Bench" type="CollisionShape3D" parent="Solid"]
+position = Vector3(3.77, 0.2425, 2.0)
+shape = SubResource("BoxShape3D_bench")
+
+[node name="OnionBed" type="CollisionShape3D" parent="Solid"]
+position = Vector3(-1.35, 0.084, 1.53)
+shape = SubResource("BoxShape3D_onions")
+
+[node name="CabbageBed" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.52, 0.084, 0.89)
+shape = SubResource("BoxShape3D_cabbage")
+
+[node name="TomatoBed" type="CollisionShape3D" parent="Solid"]
+position = Vector3(2.53, 0.084, -1.39)
+shape = SubResource("BoxShape3D_tomatoes")
+
+[node name="NinaSign" type="Label3D" parent="."]
+position = Vector3(1.83, 0.882, 3.271)
+pixel_size = 0.00415
+modulate = Color(0.9, 0.831, 0.681, 1)
+text = "Ключ у Нины"
+font_size = 31
+outline_size = 0
+double_sided = false
+shaded = true
+
+[node name="Footing" type="Marker3D" parent="."]
+
+[node name="Entrance" type="Marker3D" parent="."]
+position = Vector3(0.52, 0, 3.65)
+
+[node name="WorkSpot" type="Marker3D" parent="."]
+position = Vector3(0.54, 0, 0.035)
+rotation = Vector3(0, -1.5707964, 0)
+
+[node name="Cover" type="Marker3D" parent="."]
+position = Vector3(-3.32, 0, -1.08)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="RearExit" type="Marker3D" parent="."]
+position = Vector3(0.49, 0, -3.62)

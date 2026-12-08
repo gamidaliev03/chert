@@ -19,3 +19,13 @@
 ```sh
 blender -b --factory-startup -t 2 --python art/props/build_props.py
 ```
+
+## Коробка для рейса
+
+`parcel.blend` и `parcel_atlas.png` — исходники коробки с авторской этикеткой «ДЛЯ ЛАВКИ». Игровой `parcel.glb` содержит 120 треугольников и размещается нижней плоскостью на Y=0. `Actor.hold("parcel")` переводит руки в позу переноски.
+
+Пересборка из корня репозитория:
+
+```sh
+blender -b --factory-startup -t 2 --python-exit-code 1 --python art/props/build_parcel.py
+```

@@ -32,6 +32,9 @@ func _test() -> void:
 		var id: String = row.id
 		await _station(id + "_station")
 		for meeting in _map.meeting_sites(id):
+			_map.follow(meeting.at, true)
+			await physics_frame
+			await physics_frame
 			_check(_standing(meeting.at), "%s, точка %s" % [id, meeting.kind])
 			meeting_count += 1
 	_check(city_count == 5 and atlas.settlements.size() == 20, "Пять городов и пятнадцать сёл")

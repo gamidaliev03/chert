@@ -18,12 +18,17 @@ const ITEMS := {
 	"groceries": {"name": "Целая упаковка продуктов", "owner": "store", "place": "store", "buy": 340, "sell": 780, "window": "groceries"},
 	"tea": {"name": "Запечатанный чай", "owner": "store", "place": "store", "buy": 170, "sell": 450, "window": "groceries"},
 }
+const RITA_SAVINGS := 2600
 const WALLETS := {"delivery": 12000, "pawnshop": 12000, "receiving": 9000}
 
 var campaign: Campaign
 var population: Population
 var state: Dictionary
 var last_line: String
+
+func has_transport() -> bool:
+	return not state.vehicle.is_empty() or bool(campaign.state.get("owns_sputnik",false)) or bool(campaign.state.get("issued_van",false))
+
 
 func _init(story: Campaign, people: Population) -> void:
 	campaign = story
@@ -42,6 +47,26 @@ func _init(story: Campaign, people: Population) -> void:
 	for wallet in WALLETS:
 		campaign.ledger.state.wallets.get_or_add(wallet, WALLETS[wallet])
 
+	_restore_rita_savings()
+
+func _restore_rita_savings() -> void:
+	if state.get("rita_savings_recorded", false):
+		return
+	var ledger := campaign.ledger
+	if not ledger.state.wallets.has("rita"):
+		ledger.state.wallets.rita = RITA_SAVINGS
+	else:
+		# Legacy share payments could create her wallet from zero. Reconstruct its opening balance.
+		var net := 0
+		for entry: Dictionary in ledger.state.transfers:
+			if entry.to == "rita":
+				net += int(entry.amount)
+			elif entry.from == "rita":
+				net -= int(entry.amount)
+		if net == ledger.balance("rita") and net > 0:
+			ledger.state.wallets.rita += RITA_SAVINGS
+	state.rita_savings_recorded = true
+
 func advance(minute: int) -> void:
 	if campaign.progress.intro != "passed":
 		return
@@ -51,6 +76,16 @@ func advance(minute: int) -> void:
 	var elapsed := maxi(0, minute - int(state.food_sample))
 	state.food_minutes = maxi(0, int(state.food_minutes) - elapsed)
 	state.food_sample = maxi(minute, int(state.food_sample))
+	if state.met.size() >= 2 and not campaign.progress.missions.has("m03"):
+		campaign.complete_mission("m03", "met_company")
+	if state.favor_done and not campaign.progress.missions.has("m04"):
+		campaign.complete_mission("m04", "shared_work")
+	if state.items.bag.holder == "hero" and has_transport() and not campaign.progress.missions.has("m05"):
+		campaign.complete_mission("m05", "got_resources")
+	if not state.statements.is_empty() and not campaign.progress.missions.has("m06"):
+		var statement: Dictionary = state.statements[0]
+		var outcome := "shifted_cost" if statement.mode == "name_everyone" else "statement"
+		campaign.complete_mission("m06", outcome)
 
 func satiety() -> float:
 	return float(state.food_minutes) / FULL_MINUTES
@@ -340,7 +375,7 @@ func _car(place: String, option: String) -> bool:
 func _buy_goods(id: String) -> bool:
 	if not ITEMS.has(id) or not ITEMS[id].has("buy") or state.items[id].holder != "store":
 		return false
-	if state.vehicle.is_empty() or state.items.bag.holder != "hero":
+	if not has_transport() or state.items.bag.holder != "hero":
 		return false
 	var price := int(ITEMS[id].buy)
 	if not campaign.ledger.transfer("hero", "store", price, "purchase_%s" % id):
@@ -352,7 +387,7 @@ func _buy_goods(id: String) -> bool:
 func _sell_goods(place: String, id: String) -> bool:
 	if not ITEMS.has(id) or not ITEMS[id].has("sell") or state.items[id].holder != "hero":
 		return false
-	if place != ITEMS[id].window or state.items[id].owner != "hero" or state.vehicle.is_empty():
+	if place != ITEMS[id].window or state.items[id].owner != "hero" or not has_transport():
 		return false
 	var recipient := "pawnshop" if place == "clothing" else "receiving"
 	var price := int(ITEMS[id].sell)

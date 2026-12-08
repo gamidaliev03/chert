@@ -11,10 +11,12 @@ const BREWERIES := {
 	"pier_brewery": {"name": "Пивоварня у пирса", "goods": "Пивные бочки"},
 }
 const STOCK := {
-	"beer": {"name": "Бутылка местного пива", "price": 180},
+	"beer": {"name": "Пиво «Пузырчатый конь»", "price": 180},
+	"wine": {"name": "Местное вино «Береговое»", "price": 310},
 	"cigarettes": {"name": "Пачка сигарет", "price": 230},
 }
 
+var registered_outlets := {}
 var shared: Dictionary
 var state: Dictionary
 var ledger: Ledger
@@ -43,13 +45,26 @@ func visit_brewery(id: String) -> bool:
 	}
 	return true
 
+func register_outlet(site: String, goods: Array) -> void:
+	if site.is_empty():
+		return
+	var available := []
+	for item in goods:
+		if STOCK.has(item) and not available.has(item):
+			available.append(item)
+	if not available.is_empty():
+		registered_outlets[site] = available
+
 func buy_regulated(site: String, id: String) -> bool:
 	if not STOCK.has(id):
 		return false
 	var outlets := ["old_brewery", "pier_brewery", "municipal_kiosk"]
 	if not state.monopoly:
 		outlets.append("market")
-	if site not in outlets or (id == "cigarettes" and site in BREWERIES):
+	if registered_outlets.has(site):
+		if id not in registered_outlets[site]:
+			return false
+	elif site not in outlets or (id != "beer" and site in BREWERIES) or (id == "wine" and site != "market"):
 		return false
 	var seller := "kunis_distribution" if state.monopoly else "kunis_" + site
 	if not ledger.transfer("hero", seller, int(STOCK[id].price), "kunis_" + id):
@@ -62,7 +77,7 @@ func offer() -> Dictionary:
 	var toured: bool = state.breweries.size() == BREWERIES.size()
 	var reopened: bool = state.deal == "honored" and _minute() - int(state.honored_at) >= 2880
 	var phase := "waiting"
-	var text := "В городе пиво и сигареты развозят через одну муниципальную контору."
+	var text := "В городе пиво, вино и сигареты развозят через одну муниципальную контору."
 	if state.betrayed:
 		phase = "betrayed"
 		text = "Обе пивоварни торгуют сами. У мэра с тобой разговор только через секретаря."

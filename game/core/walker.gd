@@ -22,7 +22,7 @@ func _ready() -> void:
 	floor_snap_length = 0.28
 	floor_max_angle = deg_to_rad(48.0)
 	collision_layer = 2
-	collision_mask = 1
+	collision_mask = 1 | 4
 
 
 func walk(delta: float) -> void:

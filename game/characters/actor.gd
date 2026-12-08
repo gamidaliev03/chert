@@ -11,9 +11,14 @@ const MODELS := {
 	"mikhail": preload("res://characters/meshes/mikhail.glb"),
 }
 const HELD_MODELS := {
+	"stage_popper": preload("res://props/stage_popper.glb"),
+	"stage_bar": preload("res://props/stage_bar.glb"),
+	"fishers_satchel": preload("res://props/lost_effects/fishers_satchel.glb"),
+	"yard_cat_can": preload("res://props/lost_effects/yard_cat_can.glb"),
 	"receipt": preload("res://props/receipt.glb"),
 	"phone": preload("res://props/chertophone.glb"),
 	"keys": preload("res://props/sanya_keys.glb"),
+	"parcel": preload("res://props/parcel.glb"),
 }
 const UPPER_LEG := 0.393
 const LOWER_LEG := 0.431
@@ -148,6 +153,21 @@ func pose(speed: float, seated: bool, delta: float) -> void:
 		var grip := _prop.to_global(Vector3(0.001, 0.010, -0.026)) + outward * 0.024 + Vector3.DOWN * 0.016
 		var orientation := Basis(outward.cross(Vector3.DOWN), outward, Vector3.DOWN)
 		keys.global_transform = Transform3D(orientation, grip - orientation * Vector3(0, 0.008, -0.012))
+	if _prop_kind == "parcel" and _prop.get_child_count() > 0 and is_inside_tree():
+		_carry_parcel(cycle)
+
+
+func _carry_parcel(cycle: float) -> void:
+	var sway := 0.026 * sin(cycle) * _motion
+	_arms[0].rotation = Vector3(0.65 - sway, -0.07, 0.03)
+	_arms[1].rotation = Vector3(0.67 + sway, 0.07, -0.03)
+	_elbows[0].rotation = Vector3(0.96 + sway, 0.15, 0.22)
+	_elbows[1].rotation = Vector3(0.95 - sway, -0.15, -0.23)
+	var tilt := Basis.from_euler(Vector3(-0.031, 0.06, sway))
+	var orientation := global_basis.orthonormalized() * tilt
+	var grip := _prop.global_position + orientation * Vector3(-0.10, 0.017, 0.011)
+	var parcel := _prop.get_child(0) as Node3D
+	parcel.global_transform = Transform3D(orientation, grip)
 
 
 func hold(kind: String) -> void:
@@ -169,6 +189,11 @@ func hold(kind: String) -> void:
 		var item := HELD_MODELS[kind].instantiate() as Node3D
 		_prop.add_child(item)
 		match kind:
+			"fishers_satchel":
+				item.position = Vector3(0.045, -0.245, -0.015)
+				item.rotation.y = 1.2
+			"yard_cat_can":
+				item.position = Vector3(0.009, -0.066, -0.030)
 			"receipt":
 				item.position = Vector3(0.003, 0.010, -0.005)
 				item.rotation = Vector3(1.35, 0.03, 0.15)
@@ -178,6 +203,9 @@ func hold(kind: String) -> void:
 			"keys":
 				item.position = Vector3(0.001, -0.008, -0.014)
 				item.rotation = Vector3(1.43, 0.14, 0.17)
+			"parcel":
+				if is_inside_tree():
+					_carry_parcel(_gait * TAU)
 
 
 func gesture(kind: String) -> void:

@@ -1,5 +1,6 @@
 extends Node3D
 
+const Solids := preload("res://world/prop_solids.gd")
 const BIRCH := preload("res://art/canon_grove/birch.tscn")
 const PINE := preload("res://art/canon_grove/pine.tscn")
 const BANK := preload("res://world/riverback.gd")
@@ -14,16 +15,17 @@ var nighttime := false
 
 func _ready() -> void:
 	_poster(Vector3(1.55, 1.83, 6.17), Vector2(0.47, 0.625))
-	_billboard(Vector3(14.65, 3.16, 111), -0.28)
-	_billboard(Vector3(13.25, 3.33, 26.3), -0.74)
+	_billboard(Vector3(17.05, 3.16, 111), -0.28)
+	_billboard(Vector3(17.15, 3.33, 26.3), -0.74)
 	_make_neon()
 	_riverside_grove()
 	_make_rain()
 
 
-func weather(at: Vector3, raining: bool) -> void:
+func weather(at: Vector3, raining: bool, snow := false) -> void:
 	precipitation.visible = raining
 	if raining:
+		precipitation.material_override.set_shader_parameter("snow", float(snow))
 		precipitation.position = Vector3(roundf(at.x), at.y, roundf(at.z))
 
 
@@ -33,7 +35,7 @@ func set_hour(hour: float) -> void:
 
 
 func _billboard(at: Vector3, yaw: float) -> void:
-	var board := Node3D.new()
+	var board := StaticBody3D.new()
 	board.position = at
 	board.rotation.y = yaw
 	add_child(board)
@@ -66,7 +68,8 @@ func _make_neon() -> void:
 	add_child(neon)
 
 
-func _plate(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> void:
+func _plate(parent: StaticBody3D, at: Vector3, size: Vector3, color: Color) -> void:
+	Solids.box(parent,at,size)
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	var material := StandardMaterial3D.new()
@@ -111,13 +114,15 @@ func _make_rain() -> void:
 	shader.code = """
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
+uniform float snow = 0.0;
 void vertex() {
+	VERTEX *= mix(vec3(1.),vec3(3.,.13,3.),snow);
 	float height = MODEL_MATRIX[3].y;
-	VERTEX.y += mod(height - TIME * 13.0, 9.0) - mod(height, 9.0);
-	VERTEX.x += VERTEX.y * 0.19;
+	VERTEX.y += mod(height - TIME * mix(13.0,2.1,snow), 9.0) - mod(height, 9.0);
+	VERTEX.x += VERTEX.y * 0.19 + snow*.32*sin(TIME+MODEL_MATRIX[3].z);
 }
 void fragment() {
-	ALBEDO = vec3(0.61, 0.67, 0.70);
+	ALBEDO = mix(vec3(0.61, 0.67, 0.70),vec3(.88,.91,.95),snow);
 	ALPHA = 0.55;
 }
 """

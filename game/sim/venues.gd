@@ -79,21 +79,29 @@ func quote(id: String, item: String, minute: int) -> Dictionary:
 	return {}
 
 
-func buy(id: String, item: String, expected: int, minute: int) -> String:
+func buy(id: String, item: String, expected: int, minute: int, defer_payment := false) -> String:
 	var offer := quote(id, item, minute)
 	if offer.is_empty() or not offer.open or int(offer.price) != expected:
 		return ""
 	var serial := int(data.serial) + 1
 	var order_id := "%s:%d" % [id, serial]
-	if expected > 0 and not ledger.transfer("hero", id, expected, order_id):
+	var contract := ""
+	if defer_payment:
+		for active: Dictionary in ledger.state.contracts.values():
+			if active.kind == "tab" and active.lender == id and active.borrower == "hero" and active.closed == "":
+				return ""
+		contract = ledger.issue(id, "hero", "tab", expected, minute, {"site": id})
+		if contract.is_empty():
+			return ""
+	elif expected > 0 and not ledger.transfer("hero", id, expected, order_id):
 		return ""
 	data.serial = serial
 	var shift := description(id, minute)
 	data.orders[order_id] = {"id": order_id, "venue": id, "item": item, "name": offer.name,
 		"price": expected, "staff": shift.staff, "due": minute + int(offer.minutes),
-		"issued": minute, "taken": false}
+		"issued": minute, "taken": false, "contract": contract}
 	var history: Array = data.memo.get_or_add(id, [])
-	history.append({"kind": "paid", "minute": minute, "id": order_id, "staff": shift.staff})
+	history.append({"kind": "paid" if contract.is_empty() else "tab", "minute": minute, "id": order_id, "staff": shift.staff})
 	return order_id
 
 

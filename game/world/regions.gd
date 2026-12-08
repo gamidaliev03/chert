@@ -7,8 +7,18 @@ const Terrain := preload("res://world/region_terrain.gd")
 const LocalRiver := preload("res://world/riverback.gd")
 const Dress := preload("res://world/region_props.gd")
 const RegionalHome := preload("res://world/region_home_instances.gd")
+const Lipki := preload("res://world/lipki.gd")
+const Distant := preload("res://world/distant_terrain.gd")
+const KunisNight := preload("res://world/kunis_night.gd")
 
 const START := Atlas.BROD_WORLD
+const BROD_FOREST_EDGE := [
+	Vector2(-21, 251), Vector2(-30, 264), Vector2(-13, 279), Vector2(-34, 289),
+	Vector2(-53, 301), Vector2(-42, 311), Vector2(-22, 320), Vector2(-61, 322),
+	Vector2(-34, 341), Vector2(-16, 357), Vector2(-14, 307), Vector2(-7, 375),
+	Vector2(39, 318), Vector2(47, 337), Vector2(72, 319), Vector2(78, 353),
+	Vector2(91, 332), Vector2(121, 315), Vector2(103, 371), Vector2(73, 395),
+]
 const FIRST_ROUTE := ["brod_pasture", "brod_market", "brod_night"]
 const RAIL_FROM := "brod_rail_station"
 const RAIL_TO := "zavodskoe_rail_station"
@@ -26,9 +36,15 @@ const FOREST_SITES := {
 	"shed": ["olkhovka", Vector2(122, -161)],
 }
 
+var estates := preload("res://world/estate/sites.gd").new()
 var _population: Population
+var _trade_pavilions := preload("res://world/trade_pavilions.gd").new()
+var _city_employers := preload("res://world/city_employers.gd").new()
+var _brod_blocks := preload("res://world/brod_blocks.gd").new()
 var _terrain := Terrain.new()
 var _dress := Dress.new()
+var _lipki := Lipki.new()
+var _distant: Distant
 var _cells := {}
 var _pending: Array[Vector2i] = []
 var _focus := Vector2i(10000, 10000)
@@ -38,6 +54,7 @@ var _stops := {}
 var _markers := {}
 var _sites := {}
 var _homes := {}
+var _doors_by_block := {}
 var _ordinary_home_cells := {}
 var _ordinary_addresses_by_cell := {}
 var _ordinary_parcels_by_cell := {}
@@ -50,6 +67,7 @@ var _lengths := {}
 var _main_road_spurs: Array[PackedVector2Array] = []
 
 func _ready() -> void:
+	add_to_group("regional_landscape")
 	if _population == null:
 		configure(Population.new({}))
 	follow(Vector3(0, 0, 205), true)
@@ -70,7 +88,24 @@ func configure(population: Population) -> void:
 		add_child(_terrain)
 	_terrain.configure(local_parks, _seed)
 	_build_atlas()
+	for id in _homes:
+		var door: Vector3 = _homes[id]
+		var block := Vector2i(floori(door.x / 16.0), floori(door.z / 16.0))
+		var doors: Array = _doors_by_block.get_or_add(block, [])
+		doors.append(id)
 	_design_routes()
+	_lipki.install(self, _towns.lipki)
+	_brod_blocks.install(self)
+	_city_employers.install(self)
+	_trade_pavilions.install(self)
+	estates.install(self)
+	for index in BROD_FOREST_EDGE.size():
+		_stamp("brod_edge_tree", BROD_FOREST_EDGE[index], {"index": index})
+	if DisplayServer.get_name() != "headless":
+		if not is_instance_valid(_distant):
+			_distant = Distant.new()
+			add_child(_distant)
+		_distant.configure(height_at, _terrain._color, _seed, _terrain.raw_height)
 	_focus = Vector2i(10000, 10000)
 
 
@@ -81,6 +116,8 @@ func follow(position: Vector3, immediate := false) -> void:
 	if at.x < Terrain.LEFT - 750.0 or at.x > Terrain.RIGHT + 750.0 or at.y < Terrain.TOP - 750.0 or at.y > Terrain.BOTTOM + 750.0:
 		return
 	var tile := Terrain.cell(at)
+	if is_instance_valid(_distant):
+		_distant.follow(position)
 	if _focus != tile:
 		_focus = tile
 		_pending.clear()
@@ -115,8 +152,18 @@ func _process(_delta: float) -> void:
 	_build_cell(_pending.pop_front())
 
 
+func set_weather(season: int, wet: bool) -> void:
+	_terrain.set_weather(season, wet)
+	if _brod_blocks.has_method("set_weather"):
+		_brod_blocks.call("set_weather", season, wet)
+	_dress.set_weather(season)
+
+
 func set_hour(hour: float) -> void:
 	_terrain.set_hour(hour)
+	_brod_blocks.set_hour(hour)
+	if is_instance_valid(_distant):
+		_distant.set_hour(hour)
 
 
 func stop(id: String) -> Vector3:
@@ -147,6 +194,22 @@ func site(id: String) -> Vector3:
 	return _sites.get(id, Vector3.INF)
 
 
+func settlement_at(at: Vector3) -> String:
+	var nearest := ""
+	var limit := 285.0 * 285.0
+	var p := Vector2(at.x, at.z)
+	for id: String in _towns:
+		var distance := p.distance_squared_to(Vector2(_towns[id]))
+		if distance < limit:
+			nearest = id
+			limit = distance
+	return nearest
+
+
+func lipki_garden_spot(name: StringName) -> Vector3:
+	return _lipki.spot(name)
+
+
 func meeting_sites(settlement: String) -> Array:
 	return _markers.get(settlement, []).duplicate(true)
 
@@ -156,9 +219,19 @@ func home(id: String) -> Vector3:
 
 
 func home_at(at: Vector3, radius: float = 1.9) -> String:
+	var reach := absf(radius)
+	var candidates: Array = []
+	if reach > 16.0:
+		candidates = _homes.keys()
+	else:
+		for z in range(floori((at.z - reach) / 16.0), floori((at.z + reach) / 16.0) + 1):
+			for x in range(floori((at.x - reach) / 16.0), floori((at.x + reach) / 16.0) + 1):
+				var key := Vector2i(x, z)
+				if _doors_by_block.has(key):
+					candidates.append_array(_doors_by_block[key])
 	var found := ""
 	var best := radius * radius
-	for id in _homes:
+	for id in candidates:
 		var distance := at.distance_squared_to(_homes[id])
 		if distance <= best:
 			best = distance
@@ -229,6 +302,38 @@ func map_data() -> Dictionary:
 	return layout
 
 
+func brod_streets(area: Rect2) -> Array:
+	var paths: Array = []
+	for home: Dictionary in _population.homes.values():
+		if home.get("settlement") != "brod":
+			continue
+		var entrance := _xz(self.home(str(home.id)))
+		if area.has_point(entrance):
+			paths.append({"kind": "building", "start": entrance - Vector2(3.6, 9.0),
+				"end": entrance + Vector2(3.6, 0.0)})
+	var margin := area.grow(12.0)
+	var first := Terrain.cell(margin.position)
+	var last := Terrain.cell(margin.end)
+	for z in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			for record: Array in _segments.get(Vector2i(x, z), []):
+				if margin.has_point(record[0]) or margin.has_point(record[1]):
+					paths.append({"kind": record[5], "start": record[0], "end": record[1], "width": record[4]})
+	var street := route("brod_station", "brod_sadovaya")
+	for i in range(street.size() - 1):
+		paths.append({"kind": "road", "start": _xz(street[i]), "end": _xz(street[i + 1]), "width": 6.4})
+	for interval in [Atlas.CENTRAL_RIVER, Atlas.WEST_GORGE]:
+		for index in range(interval.size() - 1):
+			var start := Atlas.world(interval[index])
+			var end := Atlas.world(interval[index + 1])
+			if margin.has_point(start) or margin.has_point(end):
+				paths.append({"kind": "water", "start": start, "end": end, "width": 52.0})
+	for x: int in range(-140, 140, 6):
+		paths.append({"kind": "water", "start": Vector2(x, LocalRiver.near_bank(x) - 3.7),
+			"end": Vector2(x + 6, LocalRiver.near_bank(x + 6) - 3.7), "width": 8.0})
+	return paths
+
+
 func areas() -> Dictionary:
 	return _terrain.areas()
 
@@ -251,6 +356,7 @@ func _clear_maps() -> void:
 	_markers.clear()
 	_sites.clear()
 	_homes.clear()
+	_doors_by_block.clear()
 	_ordinary_home_cells.clear()
 	_ordinary_addresses_by_cell.clear()
 	_ordinary_parcels_by_cell.clear()
@@ -317,6 +423,9 @@ func _build_atlas() -> void:
 	_sites["food_court"] = _surface_point(Vector2(30.11, 63.38))
 	_sites["fairground"] = _surface_point(Vector2(44.50, 242.32))
 	_sites["store"] = _surface_point(Vector2(-9.26, 59.68))
+	_sites["brod_shop_crossing"] = _surface_point(Vector2(-4.9, 60.20))
+	_sites["brod_shop_crossing_east"] = _surface_point(Vector2(16.3, 60.20))
+	_sites["brod_mall_exit"] = _surface_point(Vector2(19.4, 64.65))
 	var local_bank := LocalRiver.near_bank(25.0)
 	_sites["river_camp"] = Vector3(25.84, -0.09, local_bank + 0.23)
 	_stage_site("precinct", Vector2(25.4, 96.2), "ПОЛИЦЕЙСКИЙ УЧАСТОК")
@@ -432,11 +541,15 @@ func _design_routes() -> void:
 	for id in _towns:
 		if not id in REGIONAL_RING:
 			_town_side_roads(id)
+		if not _population.records[id].city:
+			_rural_residential_access(id)
 	_link("brod_station", "brod_sadovaya", PackedVector2Array([Vector2(1.33, 35), Vector2(9.1, 34.1), Vector2(9.2, 164.0), Vector2(15.22, 164.16)]), 0.01, "routing")
 	_link("brod_sadovaya", "brod_market", PackedVector2Array([Vector2(15.22, 164.16), Vector2(9.12, 162.5), Vector2(9.2, 61.4), Vector2(15.91, 61.04)]), 0.01, "routing")
 	var pier := _xz(_stops["brod_pier"])
 	var plaza := Atlas.world(Atlas.LANDMARKS.brod_plaza.uv)
-	var harbor_road := PackedVector2Array([Vector2(9.2, 230.5), Vector2(27.8, 427.0), pier - Vector2(76.1, 422.0), pier - Vector2(6.0, 190.0), pier])
+	var harbor_road := PackedVector2Array([Vector2(9.2, 230.5), Vector2(13.2, 279.0),
+		Vector2(-13.0, 328.0), Vector2(-21.0, 382.0), Vector2(22.0, 444.0),
+		pier - Vector2(76.1, 422.0), pier - Vector2(6.0, 190.0), pier])
 	var plaza_route := PackedVector2Array([Vector2(15.91, 61.04), Vector2(9.2, 61.32)])
 	plaza_route.append_array(harbor_road)
 	var return_route := harbor_road.duplicate()
@@ -465,6 +578,17 @@ func _design_routes() -> void:
 	_link("", "", first, 5.6, "road")
 	_link("", "", PackedVector2Array([Vector2(40.0, 248.9), Vector2(49.7, 252.2), Vector2(53.6, 257.7), Vector2(53.7, 264.3)]), 1.83, "trail")
 	_link("", "", PackedVector2Array([Vector2(16.7, 63.6), Vector2(22.1, 64.4), Vector2(25.8, 63.63)]), 2.3, "trail")
+	_link("", "", PackedVector2Array([Vector2(19.4, 64.65), Vector2(25.8, 64.65), Vector2(28.8, 64.6)]), 1.90, "pavement")
+	var night_road := KunisNight.road()
+	_link("", "", night_road, 9.0, "road")
+	for walk in KunisNight.walks():
+		_link("", "", walk, 2.4, "pavement")
+	for offset: Vector2 in [Vector2(-8, -22), Vector2(4, -20), Vector2(24, -23), Vector2(36, 23),
+			Vector2(49, -23), Vector2(60, 27), Vector2(74, -21), Vector2(87, 15), Vector2(95, -10)]:
+		_stamp("brod_edge_tree", night_road[2] + offset, {"index": int(offset.x)})
+	var waypoint := Vector2(night_road[2])
+	_stamp("notice", waypoint + Vector2(-2, 4.7), {"name": "ВЕЧЕРНИЙ КВАРТАЛ"})
+	_sites["kunis_night"] = _surface_point(waypoint)
 
 
 func _set_rail() -> void:
@@ -527,6 +651,29 @@ func _town_side_roads(id: String) -> void:
 	var far_x := 110.0 if _population.records[id].city else 94.0
 	_link("", "", PackedVector2Array([base + Vector2(-far_x, 18.0), base + Vector2(-29, 17), base + Vector2(3.8, 3.7), base + Vector2(38, 17), base + Vector2(far_x, 18.0)]), 4.24, "trail")
 	_link("", "", PackedVector2Array([base + Vector2(-far_x, -23.0), base + Vector2(-18, -21.0), base + Vector2(3.8, 3.7), base + Vector2(30.0, -19.0), base + Vector2(far_x, -20.0)]), 3.05, "trail")
+
+
+func _rural_residential_access(id: String) -> void:
+	var town: Vector2 = _towns[id]
+	var rows := {}
+	for home_id: String in _population.records[id].addresses:
+		var entry := _xz(_homes[home_id]) - town
+		var frontage := roundi((entry.y + 4.0) * 10.0) / 10.0
+		var bounds: Vector2 = rows.get(frontage, Vector2(INF, -INF))
+		rows[frontage] = Vector2(minf(bounds.x, entry.x), maxf(bounds.y, entry.x))
+	var north := -20.0
+	var south := 18.0
+	for line: float in rows:
+		var bounds: Vector2 = rows[line]
+		north = minf(north, line)
+		south = maxf(south, line)
+		var left := minf(-6.0, bounds.x - 4.0)
+		_link("", "", PackedVector2Array([town + Vector2(left, line), town + Vector2(0, line),
+			town + Vector2(maxf(6.0, bounds.y + 4.0), line)]), 3.4, "trail")
+	for connection: Vector2 in [Vector2(north, -21.0), Vector2(18.0, south)]:
+		if absf(connection.y - connection.x) > .3:
+			_link("", "", PackedVector2Array([town + Vector2(0, connection.x),
+				town + Vector2(0, connection.y)]), 3.6, "trail")
 
 
 func _ferry() -> void:
@@ -605,6 +752,11 @@ func _build_cell(where: Vector2i) -> void:
 	_terrain.cell_mesh(where, tile)
 	_roads_in(where, tile)
 	_dress.build(where, tile, _objects.get(where, []), _segments.get(where, []), _terrain, _seed)
+	_lipki.build_cell(where, tile)
+	_brod_blocks.build_cell(self, where, tile)
+	_city_employers.build_cell(self, where, tile)
+	_trade_pavilions.build_cell(where, tile)
+	estates.build_cell(self, where, tile)
 	_refresh_ordinary_homes(where)
 
 
@@ -671,7 +823,9 @@ func _roads_in(where: Vector2i, tile: Node3D) -> void:
 		var side_a: Vector2 = step[2] * float(step[4]) * 0.5
 		var side_b: Vector2 = step[3] * float(step[4]) * 0.5
 		var pigment: String = step[5]
-		var color := Color("#5d5b57") if pigment == "road" else Color("#8e805f")
+		var color := Color("#5d5b57") if pigment == "road" else Color("#817a6d")
+		if pigment == "pavement":
+			color = Color("#9b8d83")
 		if pigment == "rail":
 			color = Color("#73716d")
 			_rail_lines(markings, a, b, side_a.normalized(), side_b.normalized())
@@ -695,6 +849,7 @@ func _roads_in(where: Vector2i, tile: Node3D) -> void:
 		markings.index()
 		_add_road_mesh(tile, markings.commit(), material)
 	var body := StaticBody3D.new()
+	body.name = "RoadCollision"
 	var collision := CollisionShape3D.new()
 	var shape := mesh.create_trimesh_shape()
 	shape.backface_collision = true

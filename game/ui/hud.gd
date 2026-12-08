@@ -18,6 +18,10 @@ var time_label: Label
 var hint: Label
 var notice: Label
 var call_label: Label
+var money_label: Label
+var vitals_label: Label
+var food_label: Label
+var food_bar: ProgressBar
 var notice_timer: Timer
 var choices := []
 var current_group: VBoxContainer
@@ -36,12 +40,12 @@ func _input(event: InputEvent) -> void:
 	if overlay == null or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var index: int = event.keycode - KEY_1
-	if index >= 0 and index < choices.size() and is_instance_valid(choices[index]):
+	if event.keycode <= KEY_9 and index >= 0 and index < choices.size() and is_instance_valid(choices[index]):
 		get_viewport().set_input_as_handled()
 		choices[index].pressed.emit()
 
 
-func title(resume: bool, actions: Dictionary, warning: String) -> void:
+func title(resume: bool, actions: Dictionary, warning: String, quiet := true) -> void:
 	_create_overlay(true)
 	hud.hide()
 	var content := VBoxContainer.new()
@@ -72,7 +76,7 @@ func title(resume: bool, actions: Dictionary, warning: String) -> void:
 	_button(content, "Управление и настройки", actions["help"])
 	if not warning.is_empty():
 		_label(content, warning, 15, AMBER)
-	var build := _label(overlay, "ВЕРСИЯ %s   ·   ТИХИЙ РЕЖИМ" % ProjectSettings.get_setting("application/config/version"), 14, DIM)
+	var build := _label(overlay, "ВЕРСИЯ %s   ·   %s" % [ProjectSettings.get_setting("application/config/version"), "ТИХИЙ РЕЖИМ" if quiet else "60 КАДРОВ/С"], 14, DIM)
 	build.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	build.offset_left = -325
 	build.offset_top = -48
@@ -83,16 +87,35 @@ func title(resume: bool, actions: Dictionary, warning: String) -> void:
 
 func panel(kicker: String, title_text: String, body: String, rows: Array) -> void:
 	_create_overlay(false)
+	hud.hide()
+	var frame := CenterContainer.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	frame.offset_left = 36
+	frame.offset_right = 548
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(frame)
 	var box := PanelContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	box.offset_left = 36
-	box.offset_top = -220
-	box.offset_right = 536
-	box.offset_bottom = -220
-	overlay.add_child(box)
+	box.custom_minimum_size.x = 504
+	frame.add_child(box)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	box.add_child(scroll)
 	var group := VBoxContainer.new()
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	group.add_theme_constant_override("separation", 8)
-	box.add_child(group)
+	scroll.add_child(group)
+	var scroll_ref: WeakRef = weakref(scroll)
+	var group_ref: WeakRef = weakref(group)
+	var fit := func() -> void:
+		var live_scroll := scroll_ref.get_ref() as ScrollContainer
+		var live_group := group_ref.get_ref() as VBoxContainer
+		if live_scroll != null and live_group != null and not live_scroll.is_queued_for_deletion():
+			live_scroll.custom_minimum_size.y = minf(live_group.get_combined_minimum_size().y, maxf(180, root.size.y - 108))
+	group.minimum_size_changed.connect(fit)
+	root.resized.connect(fit)
+	box.tree_exiting.connect(func() -> void: root.resized.disconnect(fit), CONNECT_ONE_SHOT)
+	fit.call_deferred()
 	current_group = group
 	_label(group, kicker, 15, AMBER)
 	_label(group, title_text, 32)
@@ -123,6 +146,28 @@ func update_status(place: String, objective: String, date: String, prompt: Strin
 	time_label.text = date
 	hint.text = prompt
 	hint.get_parent().visible = not prompt.is_empty()
+
+
+func update_needs(cash: int, card: int, fullness: float, water := -1, hp := 100, scent := 0) -> void:
+	money_label.text = "Наличные %s ₽  ·  Карта %s ₽" % [_rubles(cash), _rubles(card)]
+	vitals_label.visible = water >= 0
+	if water >= 0:
+		vitals_label.text = "Здоровье %d  ·  Вода %d%%  ·  Запах %d%%" % [hp,water,scent]
+		vitals_label.modulate = AMBER if water <= 20 or hp <= 35 else PAPER
+	food_bar.visible = fullness >= 0.0
+	food_label.visible = fullness >= 0.0
+	if fullness >= 0.0:
+		var percent := clampi(roundi(fullness * 100.0), 0, 100)
+		food_bar.value = percent
+		food_label.text = "Пустой желудок" if percent == 0 else "Сытость %d%%" % percent
+		food_label.modulate = AMBER if percent <= 20 else PAPER
+
+
+func _rubles(amount: int) -> String:
+	var digits := str(amount)
+	for position in range(digits.length() - 3, 0, -3):
+		digits = digits.insert(position, " ")
+	return digits
 
 
 func update_marker(point: Vector2, body: String, shown: bool) -> void:
@@ -180,6 +225,29 @@ func _build_hud() -> void:
 	hint_box.offset_bottom = -22
 	hint = _label(hint_box, "", 21)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var needs := _plate(hud, Rect2())
+	needs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	needs.offset_left = 28
+	needs.offset_right = 327
+	needs.offset_top = -121
+	needs.offset_bottom = -24
+	var values := VBoxContainer.new()
+	values.add_theme_constant_override("separation", 3)
+	needs.add_child(values)
+	money_label = _label(values, "", 15, PAPER)
+	vitals_label = _label(values, "", 14, PAPER)
+	food_label = _label(values, "", 15, PAPER)
+	food_bar = ProgressBar.new()
+	food_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	food_bar.show_percentage = false
+	food_bar.custom_minimum_size.y = 5.0
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#3e4637")
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#caa278")
+	food_bar.add_theme_stylebox_override("background", track)
+	food_bar.add_theme_stylebox_override("fill", fill)
+	values.add_child(food_bar)
 	var notice_box := _plate(root, Rect2())
 	notice_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	notice_box.offset_left = -245

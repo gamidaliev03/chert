@@ -19,6 +19,7 @@ const LABELS := {
 
 var world
 var game
+var lost_effects
 var tickets: Transport
 var vehicle: Node3D
 var seat: Node3D
@@ -28,7 +29,8 @@ var route_key := ""
 var route_points := PackedVector3Array()
 var route_distances := PackedFloat32Array()
 
-func _init(open_world, running_game) -> void:
+func _init(open_world, running_game, belongings = null) -> void:
+	lost_effects = belongings
 	world = open_world
 	game = running_game
 	tickets = Transport.new(game.dinner.state)
@@ -71,6 +73,10 @@ func panel(stop_id: String) -> bool:
 func riding() -> bool:
 	return tickets.state.riders.has(HERO)
 
+
+func rail_camera() -> Node3D:
+	return vehicle if vehicle_kind == "train" and riding() else null
+
 func advance() -> void:
 	var status := tickets.stage(HERO, _time())
 	var phase: String = status.get("phase", "")
@@ -82,6 +88,10 @@ func advance() -> void:
 	var kind: String = trip.kind
 	if not is_instance_valid(vehicle) or kind != vehicle_kind:
 		_make_vehicle(kind)
+	if kind == "bus" and is_instance_valid(game.get("traffic")):
+		game.traffic.claim_ticket_bus(vehicle, str(trip.route))
+	if kind == "bus" and lost_effects != null:
+		lost_effects.hook_bus(seat, str(trip.route))
 	_place_vehicle(status)
 	if riding():
 		game.player.global_position = seat.global_position
@@ -89,7 +99,7 @@ func advance() -> void:
 		if is_instance_valid(game.player.visual):
 			game.player.visual.hide()
 	if phase == "arrived" and displayed_phase != "arrived":
-		game.hud.message("Прибыли. E — выйти у остановки.")
+		game.hud.message("Прибыли. F — выйти у остановки.")
 		game._save()
 	displayed_phase = phase
 

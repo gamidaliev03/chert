@@ -234,7 +234,7 @@ func ending_title() -> String:
 	}.get(progress.ending, "")
 
 func ending_subtitle() -> String:
-	if progress.ending == "reputation" and not progress.caught:
+	if progress.ending == "reputation" and reputation.win_scene().get("evaded_capture",not progress.caught):
 		return "И не попался"
 	return ""
 

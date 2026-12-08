@@ -10,6 +10,7 @@ varying vec3 world_normal;
 varying float distance_to_eye;
 
 void vertex() {
+	VERTEX.y += UV.x * 1.47;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	distance_to_eye = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);

@@ -12,9 +12,10 @@ func _initialize() -> void:
 	_dinner(false, false)
 	_dinner(true, true)
 	_different_acts()
-	_finish()
+	_finish(false)
+	_finish(true)
 	if failures == 0:
-		print("Reputation: 5 scenarios passed (direct, unseen, paid, evidence chains, twenty settlements).")
+		print("Reputation: 6 scenarios passed (direct, unseen, paid, evidence chains, clean title, detention before title).")
 	quit(failures)
 
 func _check(condition: bool, description: String) -> void:
@@ -73,8 +74,8 @@ func _different_acts() -> void:
 	var loaded := Reputation.new(JSON.parse_string(JSON.stringify(data)))
 	_check(loaded.count() == 1 and loaded.map()[0].circles.neighbors.channel == "call", "Sources and disclosure survive JSON")
 
-func _finish() -> void:
-	var campaign := Campaign.new({})
+func _finish(detained: bool) -> void:
+	var campaign := Campaign.new({"incidents":{"ever_detained":detained}})
 	campaign.apply("leave_job")
 	campaign.record_distrust("lida", "Не вернул ключ", "lida")
 	var loan := campaign.ledger.issue("lida", "hero", "neighbor", 500, Campaign.FIRST_MORNING)
@@ -110,7 +111,10 @@ func _finish() -> void:
 	_check(rep.count() == 20 and rep.won(), "Twenty closures wins with the empty wallet")
 	_check(rep.win_scene().settlement == "kosa", "End scene carries the final real refusal site")
 	_check(campaign.apply("reputation_check") and campaign.ending_title() == "ЧЁРТ", "One reputation condition awards the main win")
-	_check(campaign.ending_subtitle() == "И не попался", "Clean game earns a line in the same titles")
+	var expected := "" if detained else "И не попался"
+	_check(campaign.ending_subtitle() == expected, "Actual detention before the last refusal changes the same title")
+	campaign.state.incidents.ever_detained = true
+	_check(campaign.ending_subtitle() == expected, "Later detention cannot rewrite the original award")
 	var loaded := Reputation.new(JSON.parse_string(JSON.stringify(rep.state)))
 	_check(loaded.won() and loaded.count() == 20, "Winner survives browser serialization")
 	_check(campaign.apply("resume_free_play"), "After titles game resumes")

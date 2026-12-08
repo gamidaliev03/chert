@@ -18,6 +18,8 @@ var lengths := PackedFloat32Array()
 var displayed_order := -1
 var duration := 1.0
 var driver: Node3D
+var _covered := 0.0
+var _traffic_clock := 0.0
 
 
 func _init(region: Node) -> void:
@@ -31,7 +33,8 @@ func panel() -> void:
 	var rows := [["Назад в Чёртофон", game._phone]]
 	var detail := "Такси Костика работает в черте Солнечного Брода."
 	if current.get("phase") == "booked":
-		detail = "Водитель ждёт у точки «%s». Заказ до «%s» оплачен." % [STOPS[current.origin], STOPS[current.requested]]
+		var payment := "Расчёт по прибытии." if current.get("at_arrival", false) else "Заказ оплачен."
+		detail = "Водитель ждёт у точки «%s». Едем до «%s». %s" % [STOPS[current.origin], STOPS[current.requested], payment]
 		if at_pickup():
 			rows.push_front(["Сесть в такси", board])
 	elif current.get("phase") == "riding":
@@ -43,16 +46,27 @@ func panel() -> void:
 			for id: String in STOPS:
 				if id != pickup and _route(pickup, id).size() > 1:
 					rows.insert(rows.size() - 1, ["До точки «%s»" % STOPS[id], _book.bind(pickup, id)])
+			if not calls.has_unpaid_ride() and not world.friday.hygiene.refuses_credit():
+				rows.insert(rows.size() - 1, ["Договориться о расчёте по прибытии", _book_later.bind(pickup)])
 	game._open("phone_taxi", "ЧЁРТОФОН", "Вызвать такси", detail, rows)
 
 
-func _book(origin: String, destination: String) -> void:
+func _book_later(origin: String) -> void:
+	var rows: Array = []
+	for id: String in STOPS:
+		if id != origin and _route(origin, id).size() > 1:
+			rows.append(["До точки «%s»" % STOPS[id], _book.bind(origin, id, true)])
+	rows.append(["Назад", panel])
+	game._open("phone_taxi_later", "ЧЁРТОФОН", "Расчёт по прибытии", "Костик согласен подождать до высадки. Позже оплатишь или оставишь номер и срок.", rows)
+
+
+func _book(origin: String, destination: String, at_arrival := false) -> void:
 	var available := []
 	for id: String in STOPS:
 		if id != origin:
 			available.append({"id": id, "outbound": _route(origin, id).size() > 1,
 				"return_route": _route(id, origin).size() > 1})
-	if calls.buy(origin, destination, STOPS, available).is_empty():
+	if calls.buy(origin, destination, STOPS, available, Calls.CHARACTER_DRIVER, false, at_arrival).is_empty():
 		game.hud.message("Не удалось оформить поездку. Проверь баланс.")
 		return
 	game._close()
@@ -108,7 +122,14 @@ func update() -> void:
 		_set_route(current)
 	if points.size() < 2:
 		return
-	var covered := lengths[-1] * _progress(current)
+	var now: float=world.friday.absolute_minute
+	var step_m:=maxf(0.,now-_traffic_clock)*lengths[-1]/duration
+	_traffic_clock=now
+	if step_m>0. and is_instance_valid(game.get("traffic")) and _covered>0.:
+		step_m=minf(step_m,game.traffic.taxi_gap(car.position,-car.global_basis.z.normalized()))
+	_covered=minf(lengths[-1],_covered+step_m)
+	calls.state.order.traffic_meters=_covered
+	var covered := _covered
 	var index := 1
 	while index < lengths.size() - 1 and lengths[index] < covered:
 		index += 1
@@ -125,6 +146,22 @@ func update() -> void:
 
 
 func leave() -> void:
+	if not arrived():
+		game.hud.message("Машина на ходу. Высадка по прибытии.")
+		return
+	var current := calls.current()
+	if current.get("at_arrival", false):
+		game._open("taxi_checkout", "ТАКСИ", "Высадка · " + str(STOPS[current.actual]),
+			"Костик поставил машину на ручник и ждёт %d ₽." % int(current.price), [
+				["Оплатить %d ₽" % int(current.price), _settle_exit.bind(false)],
+				["Оставить свой номер и уехать в долг", _settle_exit.bind(true)],
+				["Остаться в машине", game._close],
+			])
+		return
+	_settle_exit(false)
+
+
+func _settle_exit(defer: bool) -> void:
 	var current := calls.current()
 	if not riding() or _progress(current) < 1.0:
 		game.hud.message("Машина на ходу. Высадка по прибытии.")
@@ -142,7 +179,7 @@ func leave() -> void:
 			continue
 		var probe := PhysicsShapeQueryParameters3D.new()
 		probe.shape = capsule
-		probe.collision_mask = 1
+		probe.collision_mask = 1 | 4
 		probe.transform.origin = surface.position + Vector3.UP * 0.90
 		if space.intersect_shape(probe, 1).is_empty():
 			floor_point = surface.position + Vector3.UP * 0.06
@@ -150,14 +187,25 @@ func leave() -> void:
 	if not floor_point.is_finite():
 		game.hud.message("Дверь пока не открыть. Нажми F ещё раз.")
 		return
-	var result := calls.resolution(current.actual)
+	var result := calls.resolution(current.actual, defer)
+	if result.is_empty():
+		game.hud.message("Костик не получил оплату. Можно оставить номер.")
+		return
+	if defer:
+		world.friday.phone.advance(int(world.friday.absolute_minute))
+		world.friday.phone.remember_where(str(result.driver), str(result.actual), str(result.driver))
+		world.friday.population.observe("taxi_credit", str(result.actual), int(world.friday.absolute_minute), [str(result.driver)],
+			{"fare": result.price, "contract": result.contract})
 	game.player.global_position = floor_point
 	game.player.visual.show()
 	game.player.stop()
 	game.sound.effect("door")
 	_remove_car()
+	game._close()
 	game._save()
-	if result.diverted:
+	if defer:
+		game.hud.message("Костик сохранил номер. В Чёртофоне долг %d ₽ до завтра." % int(result.price))
+	elif result.diverted:
 		game.sound.speak("taxi_kostya_detour")
 		game.hud.message("Костик · «А это, по-твоему, не остановка? Всё, мне пора». Высадка: %s." % STOPS[result.actual])
 	else:
@@ -188,8 +236,19 @@ func _make_car() -> void:
 	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	car.add_child(sign)
 	world.add_child(car)
-	driver = game._actor("mikhail", car, Vector3(0.37, 0.47, -0.26), 0.0)
-	driver.call("pose", 0.0, true, 0.0)
+	car.set_meta("driver_id",Calls.CHARACTER_DRIVER)
+	var vehicle_body:=StaticBody3D.new()
+	vehicle_body.set_meta("driver_id",Calls.CHARACTER_DRIVER)
+	vehicle_body.collision_layer=4
+	vehicle_body.collision_mask=0
+	var shape:=CollisionShape3D.new()
+	var hull:=BoxShape3D.new()
+	hull.size=Vector3(1.66,1.15,3.78)
+	shape.shape=hull
+	shape.position.y=.79
+	vehicle_body.add_child(shape)
+	car.add_child(vehicle_body)
+	driver = preload("res://vehicles/traffic/road_vehicle.gd").seat_driver(car, Calls.CHARACTER_DRIVER, false, false)
 
 
 func _remove_car() -> void:
@@ -203,15 +262,27 @@ func _remove_car() -> void:
 
 func _set_route(current: Dictionary) -> void:
 	displayed_order = int(current.id)
-	points = _route(current.origin, current.actual)
+	points = _route(current.origin, current.actual).duplicate()
+	for i in range(1,points.size()-1):
+		var p:=points[i]
+		if p.x<4.2 or p.x>14.2 or p.z<28. or p.z>230.:continue
+		var axis: Vector3=(points[i+1]-points[i-1]).normalized()
+		var fade:=smoothstep(.6,.97,absf(axis.z))*smoothstep(4.2,8.,p.x)*(1.-smoothstep(11.,14.2,p.x))
+		p.x-=signf(axis.z)*1.85*fade
+		points[i]=p
 	lengths = PackedFloat32Array([0.0])
 	for index in range(1, points.size()):
 		lengths.append(lengths[-1] + points[index - 1].distance_to(points[index]))
 	duration = maxf(8.0, lengths[-1] / 5.5)
+	_traffic_clock=world.friday.absolute_minute
+	var old_save:=maxf(0.,_traffic_clock-float(current.boarded_at))*lengths[-1]/duration
+	_covered=clampf(float(current.get("traffic_meters",old_save)),0.,lengths[-1])
 
 
 func _progress(current: Dictionary) -> float:
-	return clampf((world.friday.absolute_minute - float(current.boarded_at)) / duration, 0.0, 1.0)
+	if displayed_order==int(current.get("id",-2)) and not lengths.is_empty():
+		return clampf(_covered/maxf(.001,lengths[-1]),0.,1.)
+	return 0.
 
 
 func _nearest_stop() -> String:

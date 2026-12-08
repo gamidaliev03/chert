@@ -19,7 +19,7 @@ func _init(data: Dictionary) -> void:
 	})
 
 func buy(origin: String, destination: String, known_stops: Variant, safe_stops: Array,
-		driver: String = CHARACTER_DRIVER, story: bool = false) -> Dictionary:
+		driver: String = CHARACTER_DRIVER, story: bool = false, at_arrival: bool = false) -> Dictionary:
 	if not state.order.is_empty() or origin.is_empty() or destination.is_empty() or driver.is_empty():
 		return {}
 	if origin == destination or not known_stops.has(origin) or not known_stops.has(destination):
@@ -37,7 +37,9 @@ func buy(origin: String, destination: String, known_stops: Variant, safe_stops: 
 	if not destination_verified:
 		return {}
 	var serial := int(state.serial) + 1
-	if not ledger.transfer("hero", driver, FARE, "taxi_call_%d" % serial):
+	if at_arrival and (story or has_unpaid_ride(driver)):
+		return {}
+	if not at_arrival and not ledger.transfer("hero", driver, FARE, "taxi_call_%d" % serial):
 		return {}
 	var actual := destination
 	if driver == CHARACTER_DRIVER and not story and not alternatives.is_empty():
@@ -47,7 +49,7 @@ func buy(origin: String, destination: String, known_stops: Variant, safe_stops: 
 	state.order = {
 		"id": serial, "origin": origin, "requested": destination, "actual": actual,
 		"driver": driver, "price": FARE, "story": story, "phase": "booked",
-		"booked_at": _minute(), "diverted": actual != destination,
+		"booked_at": _minute(), "diverted": actual != destination, "at_arrival": at_arrival,
 	}
 	return current()
 
@@ -65,15 +67,32 @@ func ride(at_stop: String) -> Dictionary:
 	state.order.boarded_at = _minute()
 	return state.order.duplicate()
 
-func resolution(at_stop: String) -> Dictionary:
+func resolution(at_stop: String, defer := false) -> Dictionary:
 	if state.order.get("phase") != "riding" or state.order.actual != at_stop:
 		return {}
 	var completed: Dictionary = state.order
+	if completed.get("at_arrival", false):
+		var driver := str(completed.driver)
+		if defer:
+			var contract := ledger.issue(driver, "hero", "tab", int(completed.price), _minute(), {"site": driver})
+			if contract.is_empty():
+				return {}
+			completed.contract = contract
+			ledger.state.contracts[contract].meeting = at_stop
+		elif not ledger.transfer("hero", driver, int(completed.price), "taxi_call_%d" % int(completed.id)):
+			return {}
 	completed.phase = "complete"
 	completed.finished_at = _minute()
 	state.history.append(completed)
 	state.order = {}
 	return completed.duplicate()
+
+
+func has_unpaid_ride(driver := CHARACTER_DRIVER) -> bool:
+	for ride: Dictionary in state.history:
+		if ride.driver == driver and ledger.amount_due(str(ride.get("contract", "")), _minute()) > 0:
+			return true
+	return false
 
 func history() -> Array:
 	return state.history.duplicate(true)

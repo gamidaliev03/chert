@@ -12,12 +12,23 @@ const TOP := Atlas.MINIMUM.y
 const BOTTOM := Atlas.MAXIMUM.y
 const SEA := -0.44
 const ISLAND := Atlas.ISLAND_WORLD
+const LIPKI_GARDEN_OFFSET := Vector2(-71, 67)
+const BROD_RISES := [
+	[Vector2(89, 366), Vector2(97, 118), 20.0],
+	[Vector2(171, 448), Vector2(145, 166), 38.0],
+	[Vector2(-251, 461), Vector2(154, 121), 22.0],
+]
+const LIPKI_FIELDS := [
+	[Vector2(-98, 143), Vector2(93, 112), 14.0],
+	[Vector2(-207, 184), Vector2(106, 128), 29.0],
+	[Vector2(-51, 53), Vector2(53, 62), -2.4],
+]
 
 var _height_map := {}
 var _towns: Array[Vector2] = []
 var _relief := FastNoiseLite.new()
 var _detail := FastNoiseLite.new()
-var _land := StandardMaterial3D.new()
+var _land := ShaderMaterial.new()
 var _water := ShaderMaterial.new()
 var _water_tile := PlaneMesh.new()
 
@@ -30,12 +41,18 @@ func configure(towns: Array[Vector2], terrain_seed: int) -> void:
 	_detail.seed = terrain_seed + 97
 	_detail.frequency = 0.011
 	_detail.fractal_octaves = 2
-	_land.vertex_color_use_as_albedo = true
-	_land.roughness = 1.0
+	_land.shader = preload("res://art/canon_sky/season_ground.gdshader")
+	_land.set_shader_parameter("soil", preload("res://art/canon_sky/road_verge.webp"))
 	_water.shader = WATER
 	_water.set_shader_parameter("regional", true)
 	_water_tile.size = Vector2(CELL_SIZE, CELL_SIZE)
 	_height_map.clear()
+
+
+func set_weather(season: int, wet: bool) -> void:
+	_land.set_shader_parameter("snow", float(season == 2))
+	_land.set_shader_parameter("autumn", float(season == 1))
+	_land.set_shader_parameter("rain", float(wet))
 
 
 func set_hour(hour: float) -> void:
@@ -97,7 +114,22 @@ func raw_height(x: float, z: float) -> float:
 			local_height = LOCAL_RIVER.near_height(x, near) - 0.22
 		var backdrop := 1.0 - maxf(smoothstep(148.0, 385.0, absf(x)), smoothstep(246.0, 478.0, -z))
 		return lerpf(land, local_height, backdrop)
-	return lerpf(land, -0.19, local_weight)
+	var level := lerpf(land, -0.19, local_weight)
+	if x > -780.0 and x < 370.0 and z > 240.0 and z < 930.0:
+		level += _shaped_ground(at, BROD_RISES, Vector2.ZERO)
+		var village := Atlas.world(Atlas.SETTLEMENTS.lipki)
+		level += _shaped_ground(at, LIPKI_FIELDS, village)
+		var yard := at.distance_to(village + LIPKI_GARDEN_OFFSET)
+		level = lerpf(14.7, level, smoothstep(11.0, 34.0, yard))
+	return level
+
+
+func _shaped_ground(at: Vector2, hills: Array, origin: Vector2) -> float:
+	var offset := 0.0
+	for hill: Array in hills:
+		var normalized: Vector2 = (at - origin - hill[0]) / hill[1]
+		offset += (1.0 - smoothstep(0.0, 1.0, normalized.length())) * float(hill[2])
+	return offset
 
 func surface(x: float, z: float) -> float:
 	var ix := floori(x / STEP)
@@ -158,6 +190,7 @@ func cell_mesh(where: Vector2i, parent: Node3D) -> void:
 	terrain_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(terrain_visual)
 	var body := StaticBody3D.new()
+	body.name = "GroundCollision"
 	var collision := CollisionShape3D.new()
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)

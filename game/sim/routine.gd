@@ -3,6 +3,7 @@ extends RefCounted
 const Ledger := preload("res://sim/ledger.gd")
 const BAILIFF_THRESHOLD := 1000000
 const DAY := 1440
+const FULL_WATER := 2880.0
 const VISIT_START := 18 * 60
 const VISIT_DURATION := 120
 
@@ -18,6 +19,38 @@ func _init(shared: Dictionary) -> void:
 		"skin": 0.0, "clothes": 0.0, "mouth": 0.0, "alcohol": 0.0,
 		"minute": int(state.get("minute", 480)), "visit": {}, "visits": [],
 	})
+
+	body.get_or_add("water", FULL_WATER)
+	body.get_or_add("hp", 100.0)
+	body.get_or_add("vital_minute", -1)
+
+
+func advance_vitals(minute: int, food_before: float, exertion: float) -> void:
+	if int(body.vital_minute) < 0:
+		body.vital_minute = minute
+		return
+	var elapsed := maxi(0, minute - int(body.vital_minute))
+	if elapsed == 0:
+		return
+	body.vital_minute = minute
+	var burn := 1.0 + 0.35 * clampf(exertion, 0.0, 1.0)
+	var dry := maxf(0.0, elapsed - float(body.water) / burn)
+	var hungry := maxf(0.0, elapsed - food_before)
+	body.water = maxf(0.0, float(body.water) - burn * elapsed)
+	hurt(dry / 18.0 + hungry / 36.0)
+
+
+func hurt(points: float) -> void:
+	body.hp = clampf(float(body.hp) - maxf(points, 0.0), 0.0, 100.0)
+
+
+func hydrate() -> void:
+	body.water = minf(FULL_WATER, float(body.water) + 960.0)
+
+
+func stabilize() -> void:
+	body.hp = 65.0
+	body.water = maxf(float(body.water), 1440.0)
 
 
 func advance(minute: int, exertion := 0.0) -> void:

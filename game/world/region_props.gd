@@ -1,18 +1,22 @@
 extends RefCounted
 
+const PlantBatches := preload("res://world/regional_prop_batches.gd")
+const Solids := preload("res://world/prop_solids.gd")
 const RegionalHome := preload("res://world/region_home_instances.gd")
 const Terrain := preload("res://world/region_terrain.gd")
 const BUS_SHELTER := preload("res://world/models/stop_sadovaya.glb")
+const AUTHORED_BIRCH := preload("res://art/canon_grove/birch.tscn")
+const AUTHORED_PINE := preload("res://art/canon_grove/pine.tscn")
 const COATS := {
-	"slate": "#5e6561", "tin": "#797b73", "forest": "#5c6948", "canopy": "#748153",
-	"light_leaf": "#879064", "needle": "#485f54", "reed": "#968958", "bark": "#66594a",
+	"slate": "#5e6561", "tin": "#797b73", "forest": "#56674e", "canopy": "#68805a",
+	"light_leaf": "#7b8c68", "needle": "#485f54", "reed": "#968958", "bark": "#66594a",
 	"birch": "#b5ae95", "plank": "#8b7160", "fence": "#a9916c", "awning": "#b69a79",
 	"window": "#bba282", "glass": "#677876", "lime": "#b2a48c", "stove": "#6c7469",
 	"clay": "#a27b67", "blue": "#799397", "green": "#8b9378", "oxide": "#785d52",
 	"yellow": "#b6a17c", "snow": "#a3a9aa", "lane": "#a99d7e", "sign": "#5b7772",
 	"tomato": "#a96a4e", "light_wood": "#ad8864", "paper": "#e2d5b3", "paint": "#827273",
 	"dark": "#3f4541", "waterline": "#6b6351", "cow": "#b7a798", "brown": "#806f61",
-	"field": "#9b905c", "grape": "#786454",
+	"field": "#9b905c", "grape": "#786454", "plaza_paving": "#8e9289",
 }
 const TOWN_COATS := {
 	"yar": "green", "plyos": "snow", "tumannyi_log": "oxide", "bereg": "yellow",
@@ -25,6 +29,8 @@ var _roof := PrismMesh.new()
 var _leaf := SphereMesh.new()
 var _trunk := CylinderMesh.new()
 var _materials := {}
+var _plant_batches := PlantBatches.new()
+var _common_paint := StandardMaterial3D.new()
 var _home_scene: PackedScene
 var _data := {}
 var _rng := RandomNumberGenerator.new()
@@ -34,6 +40,9 @@ var _terrain: Terrain
 
 
 func _init() -> void:
+	_common_paint.vertex_color_use_as_albedo = true
+	_common_paint.vertex_color_is_srgb = true
+	_common_paint.roughness = 1.0
 	_leaf.radial_segments = 8
 	_leaf.rings = 3
 	_trunk.radial_segments = 7
@@ -85,7 +94,18 @@ func build(tile: Vector2i, parent: Node3D, parcels: Array, roads: Array, terrain
 				_orchard(base, info.name)
 			"promenade":
 				_promenade(base, info.name)
+			"brod_edge_tree":
+				if not _occupied(Vector2(base.x, base.z), [], roads, 4.0):
+					_roadside_tree(parent, base, int(info.index))
 	_finish_group()
+
+
+func _roadside_tree(parent: Node3D, at: Vector3, index: int) -> void:
+	var tree: Node3D = (AUTHORED_PINE if index % 4 in [1, 2] else AUTHORED_BIRCH).instantiate()
+	tree.position = at
+	tree.rotation.y = float(index) * 1.61
+	tree.scale = Vector3.ONE * (0.76 + float(index % 5) * 0.09)
+	parent.add_child(tree)
 
 
 func build_ordinary_homes(parent: Node3D, parcels: Array, terrain: Terrain, active_id: String) -> void:
@@ -140,6 +160,11 @@ func _groves(tile: Vector2i, parcels: Array, roads: Array) -> void:
 		if _rng.randf() < forest_density:
 			var scale_factor := _rng.randf_range(0.76, 2.45)
 			_tree(tree_pos, scale_factor, local.y < -1900.0)
+		elif not near_city and slot % 9 == 3:
+			var variant := floori(float(slot)/9.0) % Solids.ROCK_SIZES.size()
+			var yaw := sin(local.x * .13 + local.y * .21) * PI
+			_stamp("boulder","slate",tree_pos,Solids.ROCK_SIZES[variant],yaw)
+			Solids.rock(_body,tree_pos,yaw,variant)
 		else:
 			_stamp("leaf", "field" if slot % 2 else "canopy", tree_pos + Vector3.UP * 0.24, Vector3(2.7, 0.58, 2.93), _rng.randf_range(0, 2.0))
 	if not near_city and forest_density < 0.44:
@@ -186,8 +211,8 @@ func _tree(base: Vector3, size: float, conifer: bool) -> void:
 	var spin := _rng.randf_range(-PI, PI)
 	var split := Vector3(0.24, 2.34, 0.13).rotated(Vector3.UP, spin) * size
 	var top := Vector3(0.0, 4.27, 0.06).rotated(Vector3.UP, spin) * size
-	_beam(base, base + split, size * 0.23, "birch" if not conifer else "bark")
-	_beam(base + split, base + top, size * 0.141, "birch" if not conifer else "bark")
+	_beam(base, base + split, size * 0.23, "birch" if not conifer else "bark", true)
+	_beam(base + split, base + top, size * 0.141, "birch" if not conifer else "bark", true)
 	if conifer:
 		for tier in 4:
 			var diameter := (2.52 - 0.43 * tier) * size
@@ -288,7 +313,7 @@ func _stop(at: Vector3, name: String) -> void:
 	shell.position = at + Vector3(2.3, -0.04, -0.72)
 	_current.add_child(shell)
 	_box("lane", at + Vector3(2.31, -0.091, -0.65), Vector3(2.41, 0.071, 3.81))
-	_box("sign", at + Vector3(2.30, 2.12, 0.84), Vector3(1.19, 0.26, 0.047))
+	_box("sign", at + Vector3(2.30, 2.12, 0.84), Vector3(1.19, 0.26, 0.047), true)
 	_text(name, at + Vector3(2.30, 2.12, 0.870), 0.009, 21, "#ebddbc")
 	_post(at + Vector3(1.72, 0, 2.10), "ОСТАНОВКА")
 
@@ -405,6 +430,7 @@ func _orchard(at: Vector3, name: String) -> void:
 			var base := at + spread
 			base.y = _terrain.footing(base.x, base.z)
 			_stamp("trunk", "bark", base + Vector3(0, 0.54, 0.0), Vector3(0.138, 1.08, 0.138), 0.0)
+			Solids.segment(_body,base,base+Vector3.UP*1.08,.138)
 			_stamp("leaf", "canopy", base + Vector3(0, 1.46, 0.0), Vector3(1.64, 1.65, 1.75), 0.6)
 			for shift in [-0.38, 0.39]:
 				_stamp("leaf", "paper", base + Vector3(shift, 1.90, 0.22), Vector3(0.68, 0.57, 0.74), 0.40)
@@ -430,14 +456,14 @@ func _platform(at: Vector3, name: String) -> void:
 	_box("paper", at + Vector3(0.88, 0.09, 0), Vector3(0.086, 0.025, 15.66))
 	_box("slate", at + Vector3(-0.68, 2.64, -1.2), Vector3(1.72, 0.13, 6.46))
 	for z in [-3.79, 1.20]:
-		_box("stove", at + Vector3(-1.18, 1.29, z), Vector3(0.089, 2.58, 0.091))
-	_box("sign", at + Vector3(-0.68, 2.43, 2.086), Vector3(2.11, 0.39, 0.083))
+		_box("stove", at + Vector3(-1.18, 1.29, z), Vector3(0.089, 2.58, 0.091), true)
+	_box("sign", at + Vector3(-0.68, 2.43, 2.086), Vector3(2.11, 0.39, 0.083), true)
 	_text(name, at + Vector3(-0.68, 2.441, 2.137), 0.009, 24, "#f0e6cb")
 	_bench(at + Vector3(-0.79, 0, -0.72))
 
 
 func _plaza(at: Vector3, name: String) -> void:
-	_stamp("trunk", "lane", at + Vector3.UP * 0.044, Vector3(25.2, 0.096, 25.2), 0.0)
+	_stamp("trunk", "plaza_paving", at + Vector3.UP * 0.044, Vector3(25.2, 0.096, 25.2), 0.0)
 	_stamp("trunk", "lime", at + Vector3.UP * 0.25, Vector3(4.89, 0.32, 4.88), 0.0)
 	var basin := CollisionShape3D.new()
 	var basin_shape := CylinderShape3D.new()
@@ -485,7 +511,7 @@ func _pass(at: Vector3, name: String) -> void:
 		_box("oxide", at + Vector3(side * 3.56, 2.11, 0), Vector3(1.35, 4.22, 1.12), true)
 		for row in 5:
 			_box("slate", at + Vector3(side * 3.56, 0.32 + row * 0.71, 0.604), Vector3(1.31, 0.135, 0.123))
-	_box("slate", at + Vector3(0, 4.27, 0.015), Vector3(8.47, 0.54, 1.14))
+	_box("slate", at + Vector3(0, 4.27, 0.015), Vector3(8.47, 0.54, 1.14), true)
 	_box("tin", at + Vector3(0, 4.66, 0.015), Vector3(8.81, 0.27, 1.37))
 	_text(name, at + Vector3(0, 4.25, 0.627), 0.013, 32, "#e0d4b5")
 
@@ -585,13 +611,15 @@ func _fence(at: Vector3, length: float, follow_z: bool) -> void:
 
 
 func _post(at: Vector3, title: String) -> void:
-	_box("dark", at + Vector3(0, 0.96, 0), Vector3(0.054, 1.94, 0.068))
-	_box("sign", at + Vector3(0, 1.82, 0.032), Vector3(2.31, 0.35, 0.073))
+	_box("dark", at + Vector3(0, 0.96, 0), Vector3(0.054, 1.94, 0.068), true)
+	_box("sign", at + Vector3(0, 1.82, 0.032), Vector3(2.31, 0.35, 0.073), true)
 	_text(title, at + Vector3(0, 1.83, 0.078), 0.0066, 22, "#ecdebd")
 
 
 func _text(title: String, at: Vector3, scale_factor: float, size: int, tint: String) -> void:
 	var label := Label3D.new()
+	# At 720p a smaller glyph has no readable vertical pixel left past this distance.
+	label.visibility_range_end = maxf(30.0, scale_factor * size * 620.0)
 	label.text = title
 	label.position = at
 	label.modulate = Color(tint)
@@ -612,7 +640,7 @@ func _box(paint: String, at: Vector3, size: Vector3, collision := false) -> void
 		_body.add_child(shape)
 
 
-func _beam(a: Vector3, b: Vector3, width: float, coat: String) -> void:
+func _beam(a: Vector3, b: Vector3, width: float, coat: String, solid := false) -> void:
 	var travel := b - a
 	var up := travel.normalized()
 	var cross := Vector3.RIGHT.cross(up).normalized()
@@ -620,6 +648,8 @@ func _beam(a: Vector3, b: Vector3, width: float, coat: String) -> void:
 		cross = Vector3.FORWARD.cross(up).normalized()
 	var twist := Basis(cross, up, cross.cross(up))
 	_record("trunk", coat, a.lerp(b, 0.50), Vector3(width, travel.length(), width), twist)
+	if solid:
+		Solids.segment(_body,a,b,width)
 
 
 func _stamp(kind: String, paint: String, at: Vector3, size: Vector3, yaw: float) -> void:
@@ -627,29 +657,46 @@ func _stamp(kind: String, paint: String, at: Vector3, size: Vector3, yaw: float)
 
 
 func _record(kind: String, paint: String, at: Vector3, size: Vector3, basis: Basis) -> void:
-	var key := kind + "|" + paint
-	if not _data.has(key):
-		_data[key] = {"kind": kind, "paint": paint, "poses": []}
-	_data[key].poses.append(Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at))
+	var seasonal: bool = paint in ["forest", "canopy", "light_leaf", "needle", "field"]
+	var surface := paint if seasonal else ""
+	var key := kind + "|" + surface
+	var record: Dictionary = _data.get_or_add(key, {"kind": kind, "paint": surface, "poses": [], "colors": []})
+	record.poses.append(Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at))
+	if not seasonal:
+		record.colors.append(Color(COATS[paint]))
 
 
 func _flush() -> void:
-	for record in _data.values():
-		var instances := MultiMesh.new()
-		instances.transform_format = MultiMesh.TRANSFORM_3D
+	for record: Dictionary in _data.values():
+		var mesh: Mesh = _cube
+		var far_mesh: Mesh
 		match str(record.kind):
-			"roof": instances.mesh = _roof
-			"leaf": instances.mesh = _leaf
-			"trunk": instances.mesh = _trunk
-			_: instances.mesh = _cube
-		instances.instance_count = record.poses.size()
-		for i in record.poses.size():
-			instances.set_instance_transform(i, record.poses[i])
-		var bundled := MultiMeshInstance3D.new()
-		bundled.multimesh = instances
-		bundled.material_override = _material(record.paint)
-		bundled.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_current.add_child(bundled)
+			"boulder":
+				mesh = Solids.rock_mesh()
+			"roof":
+				mesh = _roof
+			"leaf":
+				mesh = _leaf
+				far_mesh = _plant_batches.simple_crown
+			"trunk":
+				mesh = _trunk
+		var paint: Material = _common_paint if str(record.paint).is_empty() else _material(record.paint)
+		if record.kind == "boulder":
+			paint = Solids.rock_material()
+		_plant_batches.add(_current, mesh, far_mesh, record.poses, record.colors, paint, false)
+
+
+func set_weather(season: int) -> void:
+	for key: String in ["forest", "canopy", "light_leaf", "needle", "field"]:
+		var original := Color(COATS[key])
+		var value := original
+		if season == 1 and key != "needle":
+			value = original.lerp(Color("#bd8844"), 0.65)
+		elif season == 2:
+			value = original.lerp(Color("#c4cccb"), 0.30 if key == "needle" else 0.55)
+		elif season == 3:
+			value = original.lerp(Color("#8baa65"), 0.34)
+		_material(key).albedo_color = value
 
 
 func _material(name: String) -> StandardMaterial3D:

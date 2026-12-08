@@ -7,7 +7,9 @@ const Routine := preload("res://sim/routine.gd")
 const Population := preload("res://sim/population.gd")
 const FirstWeek := preload("res://sim/first_week.gd")
 const Phone := preload("res://sim/phone_calls.gd")
+const StreetLife := preload("res://core/brod_street_life.gd")
 const OpenWorld := preload("res://core/open_world.gd")
+const Regions := preload("res://world/regions.gd")
 
 const BUILDINGS := {
 	"home": "Садовая, 12",
@@ -20,12 +22,19 @@ var active := false
 var campaign: Campaign
 var hygiene: Routine
 var population: Population
+const RegionalMissions := preload("res://sim/regional_missions.gd")
+const TransportRules := preload("res://sim/transport.gd")
+var missions: RegionalMissions
 var week: FirstWeek
 var phone: Phone
 var ringing := ""
 var ring_cd := 0.0
 var rooms: Places
+var street_people: StreetLife
+const ConflictPlay := preload("res://core/conflict_play.gd")
+var conflict: ConflictPlay
 var region: OpenWorld
+var landscape: Regions
 var cast := {}
 var room := ""
 var started := false
@@ -39,10 +48,22 @@ func _init(owner: Node) -> void:
 
 
 func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
+	game.traffic.reset(game)
+	if is_instance_valid(street_people):
+		street_people.hide()
+		street_people.queue_free()
+		street_people = null
+	if conflict != null:
+		conflict.dispose()
+		conflict = null
 	active = new_campaign
 	if is_instance_valid(region):
 		region.queue_free()
 		region = null
+	if is_instance_valid(landscape):
+		landscape.hide()
+		landscape.queue_free()
+		landscape = null
 	if not active:
 		if is_instance_valid(rooms):
 			rooms.queue_free()
@@ -54,7 +75,12 @@ func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 	hygiene = Routine.new(game.dinner.state)
 	population = Population.new(game.dinner.state)
 	week = FirstWeek.new(campaign, population)
+	missions = RegionalMissions.new(campaign, TransportRules.new(game.dinner.state), population)
+	street_people = StreetLife.new()
+	add_child(street_people)
+	street_people.setup(game, self)
 	phone = Phone.new(game.dinner.state)
+	conflict = ConflictPlay.new(self)
 	ringing = ""
 	ring_cd = 0.0
 	if not is_instance_valid(rooms):
@@ -77,6 +103,11 @@ func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 	_step_clock()
 	if campaign.progress.intro == "passed":
 		_start_region()
+	else:
+		_start_landscape()
+	if room == "custody" and str(conflict.incidents.data.active).is_empty():
+		rooms.custody_released(true)
+		rooms.open("custody", true)
 
 
 func snapshot() -> Dictionary:
@@ -93,6 +124,15 @@ func advance(delta: float) -> void:
 	_step_clock()
 	if region != null:
 		region.update(delta)
+	elif landscape != null:
+		if room.is_empty():
+			landscape.follow(game.player.position)
+		landscape.set_hour(game.minutes / 60.0)
+		street_people.advance(delta, landscape)
+	conflict.update(delta)
+	if float(hygiene.body.hp) <= 0.0 and game.mode == "play" and (region == null or not region.in_transit()):
+		_admit()
+		return
 	var call := phone.active()
 	if call.is_empty():
 		ringing = ""
@@ -114,13 +154,20 @@ func _step_clock() -> void:
 	read_minute = minute
 	var calls: int = campaign.progress.calls.size()
 	campaign.advance(minute)
+	var food_before := float(week.state.food_minutes) if campaign.progress.intro == "passed" else INF
 	week.advance(minute)
 	phone.advance(minute)
 	var speed: Vector3 = game.player.velocity
-	hygiene.advance(minute, speed.length() / 7.0)
+	var effort := 0.0 if game.driving else speed.length() / 7.0
+	hygiene.advance(minute, effort)
+	hygiene.advance_vitals(minute, food_before, effort)
 	if campaign.progress.calls.size() > calls and game.mode == "play":
 		game.hud.message("Начальник звонит. Tab — Чёртофон.")
 		game.sound.ring_phone()
+	if campaign.progress.ending == "reputation":
+		show_reputation_result()
+		game._save()
+		return
 	if campaign.progress.intro != "active" and not intro_shown:
 		intro_shown = true
 		if campaign.progress.intro == "failed":
@@ -136,10 +183,49 @@ func _step_clock() -> void:
 		game._save()
 
 
+func show_reputation_result() -> void:
+	var final_refusal:=campaign.reputation.win_scene()
+	if final_refusal.is_empty():
+		return
+	var town:String=final_refusal.settlement
+	var site:String=final_refusal.site
+	var place_name:String=population.records[town].name
+	var site_name:=site
+	for row:Array in campaign.reputation.sites_in(town):
+		if row[0]==site:
+			site_name=str(row[1])
+			break
+	var resident:Dictionary=population.people.get(final_refusal.provider,{})
+	var provider:=str(resident.get("name","Хозяин"))
+	var line:="%s, %s. %s просит предоплату. Этот отказ закрасил последнее поселение." % [place_name,site_name,provider]
+	if final_refusal.get("evaded_capture",not campaign.progress.caught):
+		line+="\nИ не попался."
+	game._open("reputation_final","ВСЕ 20 ПОСЕЛЕНИЙ","ЧЁРТ",line,[["Остаться в регионе",_stay_after_ending]])
+
+
+func _stay_after_ending() -> void:
+	if campaign.apply("resume_free_play"):
+		game._save()
+	game._close()
+
+
 func _continue_week() -> void:
 	_start_region()
 	game._close()
 	game._save()
+
+
+func follow_early_landscape(at: Vector3, hour: float) -> void:
+	if active or region != null:
+		return
+	if not is_instance_valid(landscape):
+		landscape = Regions.new()
+		landscape.configure(Population.new({}))
+		add_child(landscape)
+		landscape.follow(at, true)
+	else:
+		landscape.follow(at)
+	landscape.set_hour(hour)
 
 
 func _start_region() -> void:
@@ -147,7 +233,19 @@ func _start_region() -> void:
 		return
 	region = OpenWorld.new(game, self)
 	add_child(region)
-	region.setup()
+	region.setup(landscape)
+	landscape = null
+
+
+func _start_landscape() -> void:
+	if is_instance_valid(landscape):
+		return
+	landscape = Regions.new()
+	landscape.configure(population)
+	add_child(landscape)
+	var outside: Vector3 = game.player.position if room.is_empty() else rooms.door(room)
+	landscape.follow(outside, true)
+	landscape.set_hour(fposmod(absolute_minute, 1440.0) / 60.0)
 
 
 func start_taxi_shift() -> void:
@@ -160,16 +258,46 @@ func start_company_favor() -> void:
 		region.start_favor()
 
 
+func place_work_car() -> void:
+	if region != null:
+		region.park_work_car()
+
+
+func crew_offer() -> bool:
+	return region != null and region.crew.available()
+
+
+func invite_crew_partner() -> void:
+	if region != null:
+		region.crew.invite()
+
+
+func pawn_earrings_available() -> bool:
+	return region != null and str(region.missions.state.earrings) in ["hero", "pawnshop"]
+
+
+func pawn_earrings() -> void:
+	if pawn_earrings_available():
+		region.mission_panel("pawnshop")
+
+
 func target(at: Vector3) -> String:
-	if not active or game.driving or game.player.seated:
+	if not active or game.driving:
 		return ""
+	if game.player.seated:
+		return region.trade.barber.PREFIX if region != null and region.trade.barber.is_sitting() else ""
+	if conflict.active():
+		return "street_conflict"
 	if room.is_empty():
 		for place: String in BUILDINGS:
 			if game._flat_distance(at, rooms.door(place)) < 1.60:
 				return "door_" + place
 		if region != null:
 			return region.spot()
-		return ""
+		return street_people.near() if street_people != null else ""
+	if room == "custody":
+		if not str(conflict.incidents.data.active).is_empty():
+			return "custody_gate" if game._flat_distance(at, rooms.point(room, "gate")) < 1.80 else ""
 	if game._flat_distance(at, rooms.exit(room)) < 1.15:
 		return "leave_room"
 	match room:
@@ -194,6 +322,8 @@ func target(at: Vector3) -> String:
 
 
 func building_title() -> String:
+	if room == "custody":
+		return "Дежурная часть"
 	return str(BUILDINGS.get(room, ""))
 
 
@@ -206,6 +336,16 @@ func marker() -> Dictionary:
 				return {"name": "Начальник", "at": cast.boss.position}
 			"club":
 				return {"name": "Оля", "at": cast.olya.position}
+			"custody":
+				return {"name": "Решётка", "at": rooms.point(room, "gate")}
+	if region != null and region.lost != null:
+		var owner_marker := region.lost.owner_marker()
+		if not owner_marker.is_empty():
+			return owner_marker
+	if region != null and region.roadside != null:
+		var roadside_marker := region.roadside.marker()
+		if not roadside_marker.is_empty():
+			return roadside_marker
 	if bool(campaign.progress.employed):
 		return {"name": "Подстанция скорой", "at": rooms.door("office")}
 	if campaign.progress.intro == "active" and campaign.intro_requirements().values().count(true) == 3:
@@ -219,6 +359,10 @@ func marker() -> Dictionary:
 
 
 func prompt(id: String) -> String:
+	if id == "street_conflict" and conflict != null:
+		return conflict.prompt()
+	if id.begins_with(StreetLife.PREFIX) and street_people != null:
+		return street_people.prompt(id)
 	if id.begins_with("door_"):
 		return "E   ·   Войти"
 	if region != null and room.is_empty():
@@ -230,16 +374,23 @@ func prompt(id: String) -> String:
 		"mother": "E   ·   Поговорить с мамой", "household": "E   ·   Домашние дела",
 		"chief": "E   ·   Поговорить с начальником", "cooler": "E   ·   Попить воды",
 		"olya": "E   ·   Поговорить с Олей", "dance": "E   ·   Выйти на танцпол",
+		"custody_gate": "E   ·   Позвать дежурного",
 	}.get(id, "")
 
 
 func interact(id: String) -> bool:
+	if id.begins_with(StreetLife.PREFIX) and street_people != null:
+		return street_people.talk(id)
 	if not active:
 		return false
 	if id.begins_with("door_"):
 		_change_room(id.trim_prefix("door_"), true)
 		return true
 	match id:
+		"street_conflict":
+			conflict.answer()
+		"custody_gate":
+			conflict.custody()
 		"leave_room":
 			_change_room(room, false)
 		"kitchen_table":
@@ -251,8 +402,7 @@ func interact(id: String) -> bool:
 		"chief":
 			_chief()
 		"cooler":
-			game.hud.message("Вода с лёгким привкусом канистры.")
-			game.sound.effect("plate")
+			drink_water("Вода с лёгким привкусом канистры.")
 		"olya":
 			_club()
 		"dance":
@@ -282,14 +432,37 @@ func phone_rows() -> Array:
 	var rows := [["Кому должен", _debts.bind(0)]]
 	if region != null:
 		rows.append(["Карта региона", region.map])
+		if region.roadside != null:
+			rows.append(["Дорожные записки · обочина", region.roadside.journal])
+		rows.append(["Магазины и приёмки", region.trade.directory])
+		rows.append(["Бродский авторемонт · маршрут", region.trade.pin_garage])
 		rows.append(["Карта кредиторов", region.map.bind(true)])
 		rows.append(["Вызвать такси", region.taxi.panel])
+		rows.append(["Улицы Солнечного Брода", region.brod_map])
+		rows.append(["Квартирный вопрос · жильё и ключи", region.property.listings])
+		if region.lost != null and (region.lost.state.seen or region.lost.state.can != "yard"):
+			rows.append(["Бюро находок", region.lost.journal])
+		if not region.venues.sessions.state.gallery.is_empty():
+			rows.insert(0,["Галерея Чёртофона",region.venues.sessions.gallery])
+	elif is_instance_valid(landscape):
+		rows.append(["Карта региона", _early_map])
 	var call := phone.active()
 	if not call.is_empty():
 		rows.insert(0, ["Входящий · %s" % _contact_name(str(call.creditor), str(call.name)), _incoming])
 	if campaign.progress.calls.any(func(entry: Dictionary): return entry.status == "ringing"):
 		rows.append(["Ответить начальнику", _call_answer])
 	return rows
+
+
+func _early_map(roads := false) -> void:
+	var at: Vector3 = game.player.position if room.is_empty() else rooms.door(room)
+	var marks := {}
+	for entry: Dictionary in campaign.reputation.map():
+		marks[entry.id] = entry.status == "red"
+	game._open("atlas", "ЧЁРТОФОН", "Карта региона", "Бирюзовое кольцо — ты. Выбери поселение, чтобы посмотреть адреса.",
+		[["В телефон", game._phone], ["Скрыть дороги" if roads else "Показать проезды и переправы", _early_map.bind(not roads)]])
+	var here := OpenWorld.Atlas.normalized(Vector2(at.x, at.z))
+	game.hud.add_panel_content(OpenWorld.MapView.new(landscape.map_data(), marks, [], game._reputation_places, here, roads))
 
 
 func _incoming() -> void:
@@ -348,6 +521,13 @@ func _debt(entry: Dictionary) -> void:
 	if not active_search.is_empty():
 		where += "\nКредитор пытается тебя найти."
 	var rows := [["Назад к списку", _debts.bind(0)]]
+	if region != null and entry.creditor == "mfo":
+		where = "Снежный Плёс, ломбард «Окно на перевале». Борька сидит за левой стойкой с 07:00 до 17:00." + ("\nКредитор пытается тебя найти." if not active_search.is_empty() else "")
+		rows.push_front(["Отметить стойку Борьки", region.trade.pin_mfo])
+	if region != null and population.people.has(entry.creditor):
+		var resident: Dictionary = population.people[entry.creditor]
+		where += "\nДомашний адрес: %s." % str(resident.address)
+		rows.push_front(["Отметить дом кредитора", region.track_creditor_home.bind(str(entry.creditor))])
 	if str(entry.kind) == "contract":
 		rows.insert(0, ["Погасить %d ₽" % int(entry.amount), _pay_debt.bind(str(entry.id), int(entry.amount))])
 	game._open("debt", "КОМУ ДОЛЖЕН", _contact_name(str(entry.creditor), str(entry.name)),
@@ -390,6 +570,8 @@ func _change_room(place: String, entering: bool) -> void:
 		return
 	if entering:
 		room = place
+		if place == "custody":
+			rooms.custody_released(false)
 		game.player.position = rooms.spawn(place)
 		game.player.heading = 0.0
 		if place == "home":
@@ -401,7 +583,15 @@ func _change_room(place: String, entering: bool) -> void:
 	else:
 		room = ""
 		game.player.position = rooms.door(place) + Vector3(0, 0.02, 0.88)
-		game.player.heading = PI
+		if place == "custody":
+			var at: Vector3 = game.player.position
+			var terrain := region.regions if region != null else landscape
+			game.player.position.y = terrain.height_at(at.x, at.z) + .04
+		if place == "home":
+			game.player.position += Vector3(1.05,0,.32)
+			game.player.heading = -1.47
+		else:
+			game.player.heading = PI
 		if not started and place == "home":
 			started = true
 			game.hud.message("Смена началась. Подстанция за двумя дворами.")
@@ -422,9 +612,12 @@ func _kitchen() -> void:
 
 func _mother() -> void:
 	game.sound.speak("mother_hello")
-	game._open("mother", "САДОВАЯ, 12", "Валентина", "Обед на столе. Смену хоть доведи до конца. И куртку смени, она на табаке стоит.", [
+	var rows := [
 		["Домашние дела", _household], ["Закончить разговор", game._close],
-	])
+	]
+	if region != null:
+		rows.insert(1, ["Поговорить о шкатулке и документах", region.mission_panel.bind("apartment")])
+	game._open("mother", "САДОВАЯ, 12", "Валентина", "Обед на столе. Смену хоть доведи до конца. И куртку смени, она на табаке стоит.", rows)
 
 
 func _household() -> void:
@@ -435,7 +628,38 @@ func _household() -> void:
 	]
 	if not started:
 		rows.remove_at(4)
+	rows.insert(1, ["Налить воды из графина", drink_water.bind("Мама оставила графин на кухне.")])
 	game._open("household", "САДОВАЯ, 12", "Дома", hygiene.phone_line(), rows)
+
+
+func drink_water(line: String) -> void:
+	hygiene.hydrate()
+	game.sound.effect("plate")
+	game._close()
+	game.hud.message(line + " Запас воды %d%%." % roundi(100.0 * float(hygiene.body.water) / Routine.FULL_WATER))
+	game._save()
+
+
+func _admit() -> void:
+	hygiene.stabilize()
+	if campaign.progress.intro == "passed":
+		week.eat("sandwich")
+	game.driving = false
+	game.car.reset_motion()
+	game.player.seated = false
+	game.player.set_crouched(false)
+	game.player.show()
+	game.player.visual.show()
+	game.player.stop()
+	game.visit_was_inside = false
+	room = "office"
+	game.player.position = rooms.spawn(room)
+	game.player.heading = 0.0
+	game.reset_camera = true
+	game._open("medical_observation", "СОЛНЕЧНЫЙ БРОД", "Дежурная бригада",
+		"Очнулся на подстанции. Толя поставил рядом стакан и бутерброд. «Хотя бы кружку на расходы не записывай».",
+		[["Подняться", game._close]])
+	game._save()
 
 
 func _clean(action: String) -> void:
@@ -506,12 +730,17 @@ func _charge_shift_fuel() -> void:
 func _club() -> void:
 	game.sound.speak("olya_door")
 	var body_text := "Вход 300 ₽. Сегодня караоке у стены. Если хочешь зал целиком, это пятьдесят тысяч."
-	game._open("club", "ПОЛНОЧЬ", "Оля", body_text, [
+	var rows := [
 		["Купить вход  ·  300 ₽", _club_door],
 		["Снять клуб  ·  50 000 ₽", _book_club],
 		["Спросить у Оли 500 ₽ в долг", _olya_loan],
 		["Вернуться", game._close],
-	])
+	]
+	if region != null and region.lost.state.can == "hero":
+		rows.insert(0, ["Показать Оле грушевую «Кошку»", region.lost.ask_olya])
+	if conflict.state.get("remembered_by", {}).has("olya"):
+		body_text = "Ты здесь уже устроил драку. В долг больше не дам. За вход плати в кассу."
+	game._open("club", "ПОЛНОЧЬ", "Оля", body_text, rows)
 
 
 func _club_door() -> void:
@@ -536,7 +765,9 @@ func _book_club() -> void:
 
 
 func _olya_loan() -> void:
-	if hygiene.refuses_credit():
+	if conflict.state.get("remembered_by", {}).has("olya"):
+		game.hud.message("Оля помнит драку и отказала в займе.")
+	elif hygiene.refuses_credit():
 		game.hud.message("Оля отступила. «Давай поговорим после душа».")
 	else:
 		campaign.ledger.state.wallets.get_or_add("olya", 5600)
@@ -552,6 +783,8 @@ func _make_people() -> void:
 	cast.valentina = game._actor("valentina", game, rooms.point("home", "mother"), -1.12)
 	cast.boss = game._actor("boss", game, rooms.point("office", "boss"), 2.75)
 	cast.olya = game._actor("olya", game, rooms.point("club", "cashier"), -1.75)
+	for id: String in cast:
+		cast[id].set_meta("resident_id", "ambulance_chief" if id == "boss" else id)
 
 
 func _remove_people() -> void:

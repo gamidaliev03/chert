@@ -9,7 +9,7 @@ const SEARCH_MISSES := 2
 const NAMES := {
 	"lida": "Лида", "sanya": "Санёк", "timur": "Тимур", "mikhailych": "Михалыч",
 	"valentina": "Валентина", "mfo": "БыстроГрош у Борьки", "bank": "Золотой Телец",
-	"olya": "Оля", "petrovich": "Петрович", "tolya": "Толя с подстанции",
+	"driver_kostya": "Костик", "rita": "Рита Шестакова", "lekha": "Лёха", "olya": "Оля", "petrovich": "Петрович", "tolya": "Толя с подстанции", "brod_dispatch": "Диспетчерская подстанции",
 }
 const DISPLAY := {
 	"home": "Домашний адрес", "last_seen": "Последнее известное место",
@@ -122,7 +122,14 @@ func registry() -> Array[Dictionary]:
 	for debt in state.debts.values():
 		var view: Dictionary = debt.duplicate(true)
 		view.name = _name(str(debt.creditor))
-		view.meeting = ledger.state.contracts.get(debt.id, {}).get("site", "")
+		var contract: Dictionary = ledger.state.contracts.get(debt.id, {})
+		view.meeting = contract.get("meeting", contract.get("site", ""))
+		# Older taxi contracts stored the creditor as the venue; the trip still records the actual stop.
+		if view.meeting == "driver_kostya":
+			for trip: Dictionary in shared.get("taxi_calls", {}).get("history", []):
+				if trip.get("contract", "") == debt.id:
+					view.meeting = trip.actual
+					break
 		if debt.kind == "restaurant":
 			view.meeting = _dinner_event(str(debt.creditor)).get("where", "do_poluchki")
 		view.overdue = int(debt.amount) > 0 and int(state.minute) > int(debt.due)
@@ -244,9 +251,15 @@ func _dinner_event(creditor: String) -> Dictionary:
 	return {}
 
 func _contact(person: String, minute: int) -> void:
-	state.contacts.get_or_add(person, {"id": person, "name": _name(person), "known_since": minute})
+	var contact: Dictionary = state.contacts.get_or_add(person, {"id": person, "known_since": minute})
+	contact.name = _name(person)
 
 func _name(person: String) -> String:
+	if shared.get("npc_phone_names", {}).has(person):
+		return str(shared.npc_phone_names[person])
+	for town: Dictionary in shared.get("reputation", {}).get("authored_sites", {}).values():
+		if town.has(person):
+			return str(town[person][1])
 	return str(NAMES.get(person, person))
 
 func _enqueue(debt: Dictionary, reminder := false) -> void:

@@ -474,6 +474,43 @@ def friday_clothes(torso, identifier, spec, stuff):
             round_box(torso, "Крючок", (-0.112, 0.112, 0.287), (0.02, 0.008, 0.025), stripe, bevel=0.0)
 
 
+def windbreaker(jacket):
+    """Unwrap the six horizontal rings of the hero's windbreaker around its side seam."""
+    image = bpy.data.images.load(str(ART / "luch_jacket.jpg"), check_existing=True)
+    image.pack()
+    cloth = bpy.data.materials.new("Бордовый нейлон • районный СК Луч")
+    cloth.use_nodes = True
+    nodes = cloth.node_tree.nodes
+    shader = nodes.get('Principled BSDF')
+    shader.inputs['Roughness'].default_value = 0.83
+    tex = nodes.new('ShaderNodeTexImage')
+    tex.image = image
+    cloth.node_tree.links.new(tex.outputs['Color'], shader.inputs['Base Color'])
+    wrap_nylon(jacket, SIDES, cloth)
+    return cloth
+
+
+def wrap_nylon(jacket, sides, cloth, uv_area=(0.0, 0.0, 1.0, 1.0)):
+    """Keep the side seam closed and reuse an unprinted panel for the sleeves."""
+    mesh = jacket.data
+    jacket.data.materials.append(cloth)
+    uv = mesh.uv_layers.active.data
+    height = [v.co.z for v in mesh.vertices]
+    bottom, top = min(height), max(height)
+    for poly in mesh.polygons:
+        if len(poly.vertices) != 4:
+            for loop in poly.loop_indices:
+                uv[loop].uv = (0.498, 0.52)
+            continue
+        poly.use_smooth = True
+        columns = [v % sides for v in poly.vertices]
+        seam = 0 in columns and sides - 1 in columns
+        for vertex, loop in zip(poly.vertices, poly.loop_indices):
+            column = vertex % sides
+            u = 1.0 if seam and column == 0 else column / sides
+            uv[loop].uv = (uv_area[0] + uv_area[2] * u, uv_area[1] + uv_area[3] * (height[vertex] - bottom) / (top - bottom))
+
+
 def make_body(identifier, spec, root):
     width = spec["build"]
     chef = identifier == "lida"
@@ -508,7 +545,7 @@ def make_body(identifier, spec, root):
             (-0.052, 0, 0, 0.177 * width if chef else 0.167 * width, 0.105 if chef else 0.095),
             (0.082, 0, 0, 0.148 * width, 0.089),
         ], pants, uneven=0.035)
-    loft(torso, "Куртка" if not chef else "Блуза", [
+    body_cloth = loft(torso, "Куртка" if not chef else "Блуза", [
         (0.022, 0, 0.005, 0.157 * width, 0.098),
         (0.076, 0, 0.005, 0.167 * width, 0.108),
         (0.196, 0, 0.001, 0.152 * width, 0.096),
@@ -516,6 +553,8 @@ def make_body(identifier, spec, root):
         (0.410, 0, 0.007, upper_width, 0.096),
         (0.469, 0.002, 0.001, 0.116 * width, 0.078),
     ], jacket, uneven=0.045)
+    if identifier == "hero":
+        nylon = windbreaker(body_cloth)
     loft(torso, "Горловина", [
         (0.423, 0, 0.01, 0.080, 0.065),
         (0.480, 0, 0.014, 0.070, 0.064),
@@ -614,7 +653,7 @@ def make_body(identifier, spec, root):
                 (-0.137, side * 0.026, 0.002, 0.051, 0.052),
             ], skin, sides=10)
         else:
-            loft(arm, "Плечо рукава", [
+            upper_sleeve = loft(arm, "Плечо рукава", [
                 (-0.259, side * 0.039, 0.006, 0.052, 0.048),
                 (-0.179, side * 0.037, -0.005, 0.063, 0.057),
                 (-0.093, side * 0.021, -0.005, 0.066, 0.065),
@@ -622,12 +661,15 @@ def make_body(identifier, spec, root):
                 (0.044, -side * 0.023, -0.001, 0.050, 0.053),
             ], sleeve, sides=10, uneven=0.06)
         fore = skin if short_sleeves else sleeve
-        loft(elbow, "Предплечье", [
+        lower_sleeve = loft(elbow, "Предплечье", [
             (-0.218, side * 0.012, 0.013, 0.033, 0.031),
             (-0.178, side * 0.014, 0.010, 0.039 if short_sleeves else 0.046, 0.04 if short_sleeves else 0.044),
             (-0.082, side * 0.011, 0.006, 0.05, 0.048),
             (0.025, 0, 0.001, 0.048, 0.048),
         ], fore, sides=10, uneven=0.05)
+        if identifier == "hero":
+            wrap_nylon(upper_sleeve, 10, nylon, (0.04, 0.07, 0.14, 0.61))
+            wrap_nylon(lower_sleeve, 10, nylon, (0.53, 0.08, 0.14, 0.40))
         if not short_sleeves:
             loft(elbow, "Манжета", [
                 (-0.229, side * 0.012, 0.012, 0.034, 0.034),
@@ -640,6 +682,17 @@ def make_body(identifier, spec, root):
         ], skin, sides=10, uneven=0.04)
         round_box(elbow, "Большой палец", (side * -0.002, 0.044, -0.257), (0.025, 0.033, 0.048), skin,
                   (-0.3, side * 0.17, 0))
+        if identifier == "hero":
+            old_random = RANDOM.getstate()
+            # Four relaxed fingers curl inwards from the palm; keep the prop socket at the knuckles.
+            for finger_index, (depth, length) in enumerate([(-.001,.035),(.013,.045),(.027,.049),(.041,.041)]):
+                loft(elbow, f"Палец {finger_index + 1}", [
+                    (-.288-length, -side*.004, depth+.005, .006, .006),
+                    (-.281-length, side*.001, depth+.004, .008, .008),
+                    (-.301, side*.011, depth, .010, .008),
+                    (-.286, side*.009, depth, .009, .008),
+                ], skin, sides=6)
+            RANDOM.setstate(old_random)
         if track:
             for offset in (0.015, 0.038):
                 strip(arm, "Тесьма рукава", [
@@ -767,7 +820,8 @@ def group_parts(pivot, material):
         return
     bpy.ops.object.select_all(action='DESELECT')
     for part in parts:
-        part.data.materials.append(material)
+        if not part.data.materials:
+            part.data.materials.append(material)
         part.select_set(True)
     bpy.context.view_layer.objects.active = parts[0]
     if len(parts) > 1:

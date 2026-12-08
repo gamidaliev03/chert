@@ -7,6 +7,7 @@ var failures: int
 func _initialize() -> void:
 	_atlas()
 	_memory()
+	_upgrade()
 	if failures == 0:
 		print("Population: atlas, homes, schedules, save and gossip passed.")
 	quit(failures)
@@ -25,10 +26,10 @@ func _atlas() -> void:
 		var count: int = int(record.count)
 		if record.city:
 			cities += 1
-			_check(count <= 200, "Each city has at most 200 permanent residents")
+			_check(count == 200, "Each city has exactly 200 permanent residents")
 		else:
 			villages += 1
-			_check(count >= 48 and count <= 52, "Each village has about fifty residents")
+			_check(count >= 50 and count <= 60, "Each village has 50 to 60 permanent residents")
 			_check(world.records.has(record.parent), "Village has an attached city")
 		_check(record.residents.size() == count, "Atlas count agrees with assigned residents")
 		expected_residents += count
@@ -53,3 +54,26 @@ func _memory() -> void:
 	var loaded := Population.new(JSON.parse_string(JSON.stringify(world.state)), 12)
 	_check(loaded.state.region_memories.timur[0].source == "sanya", "Rumor source survives save")
 	_check(is_equal_approx(float(loaded.state.region_memories.timur[0].confidence), 0.7), "Hearsay has lower confidence")
+
+
+func _upgrade() -> void:
+	var event := {"event": 1, "source": "sanya", "confidence": 1.0, "minute": 1140}
+	var world := Population.new({"population_seed": 2451, "population_version": 1, "region_memories": {"sanya": [event]}})
+	_check(world.people.sanya.home_id == "brod.home.065", "Original default-seed Sanya home stays put")
+	_check(world.state.region_memories.sanya == [event], "Existing personal memories stay attached")
+	_check(world.venue_staff("brod", "leisure_brod_podval") == ["brod.103", "brod.104"], "Original gym shift staff survive expansion")
+	# Preserve identity, addresses and links across v1 seeds without storing full worlds as fixtures.
+	var original_people := {}
+	var original_homes := {}
+	for town: Dictionary in world.records.values():
+		for id: String in town.residents.slice(0, int(town.original_count)):
+			original_people[id] = world.people[id]
+			original_homes[world.people[id].home_id] = world.homes[world.people[id].home_id]
+	for watcher in Population.FOREST:
+		var person: Dictionary = world.people[watcher[0]]
+		original_people[person.id] = person
+		original_homes[person.home_id] = world.homes[person.home_id]
+	_check(JSON.stringify(original_people).sha256_text() == "bb1b43a1317ea700276afe887144b06a14f940e8d873da360a96e2957015c443",
+		"All 1522 original biographies, links and home IDs are intact")
+	_check(JSON.stringify(original_homes).sha256_text() == "0ece1e0c3325cb2816516b0714ec909545be22609eecf70a7bdcddb4d09364b7",
+		"All 531 original households keep their address and members")

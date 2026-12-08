@@ -1,7 +1,18 @@
 extends RefCounted
 
+const RuralKiosk := preload("res://sim/rural_kiosk.gd")
+const RoadsideStories := preload("res://sim/roadside_stories.gd")
+
+const RoadDuties := preload("res://sim/road_duties.gd")
+
+const Employment := preload("res://sim/city_employment.gd")
+const Outings := preload("res://sim/resident_outings.gd")
 const Atlas := preload("res://world/region_atlas.gd")
 
+# Column 4 stores the original census used to reconstruct every existing address.
+const CITY_POPULATION := 200
+const VILLAGE_MIN := 50
+const VILLAGE_MAX := 60
 const ATLAS := [
 	["brod", "Солнечный Брод", 38, 66, 195, "", "Автостанция"],
 	["lipki", "Липки", 23, 69, 0, "brod", "Семейная баня"],
@@ -66,6 +77,7 @@ const CAST := {
 	],
 }
 
+const HospitalRoster := preload("res://sim/hospital_roster.gd")
 const MALE := ["Андрей", "Антон", "Артём", "Борис", "Вадим", "Виктор", "Владимир", "Денис", "Дмитрий", "Иван", "Игорь", "Илья", "Кирилл", "Максим", "Назар", "Олег", "Роман", "Степан", "Фёдор", "Юрий"]
 const FEMALE := ["Алёна", "Анна", "Валентина", "Вера", "Галина", "Дарья", "Елена", "Ирина", "Инна", "Кира", "Ксения", "Лариса", "Лидия", "Людмила", "Марина", "Надежда", "Нина", "Оксана", "Полина", "Светлана"]
 const SURNAMES := ["Агеев", "Белов", "Брагин", "Буров", "Власов", "Гущин", "Доронин", "Егоров", "Жаров", "Зуев", "Игнатьев", "Кашин", "Клёнов", "Котов", "Куликов", "Лаптев", "Лукин", "Мартынов", "Мухин", "Носов", "Орлов", "Пахомов", "Романов", "Серов", "Соколов", "Струнин", "Фролов", "Чистяков"]
@@ -86,7 +98,7 @@ var seed: int
 func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 	state = shared
 	seed = int(state.get_or_add("population_seed", world_seed))
-	state.get_or_add("population_version", 1)
+	state["population_version"] = 2
 	state.get_or_add("region_events", [])
 	state.get_or_add("region_memories", {})
 	state.get_or_add("gossip_contacts", {})
@@ -94,11 +106,61 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 		_generate_location(ATLAS[index], index)
 	for entry in FOREST:
 		_add_watcher(entry)
+	# Forest biographies also depend on the original census size. Expand only after all originals exist.
+	for index in range(ATLAS.size()):
+		_expand_location(ATLAS[index], index)
+
+	for id: String in RoadDuties.RUNS:
+		if people.has(id):
+			people[id].job = RoadDuties.RUNS[id].job
+			people[id].job_start = RoadDuties.RUNS[id].shift[0]
+			people[id].job_end = RoadDuties.RUNS[id].shift[1]
+			people[id].road_duty = true
+
+	for id: String in HospitalRoster.STAFF:
+		people[id].job = HospitalRoster.STAFF[id][0]
+		people[id].job_start = HospitalRoster.STAFF[id][1]
+		people[id].job_end = HospitalRoster.STAFF[id][2]
+
+var venue_duties := {}
+
+
+func assign_venue_host(id: String, venue: String, host_name: String, role: String, calendar: RefCounted) -> void:
+	if not people.has(id):
+		return
+	people[id].name = host_name
+	people[id].job = role
+	venue_duties[id] = {"venue": venue, "calendar": calendar}
+
+
+func running_venue(id: String, minute: int) -> String:
+	var assigned: Dictionary = venue_duties.get(id, {})
+	if not assigned.is_empty() and assigned.calendar.is_open(str(assigned.venue), minute):
+		return str(assigned.venue)
+	return ""
+
 
 func at(minute: int, person: String) -> Dictionary:
 	if not people.has(person):
 		return {}
 	var resident: Dictionary = people[person]
+	var duty := HospitalRoster.duty(minute, person)
+	if not duty.is_empty():
+		return {"settlement":"brod", "place":"hospital", "activity":duty, "purpose":resident.job if duty == "working" else "приём врача"}
+	var venue := running_venue(person, minute)
+	if not venue.is_empty():
+		return {"settlement": resident.settlement, "place": venue, "activity": "working", "purpose": resident.job}
+	if resident.has("road_duty") and RoadDuties.on_shift(person,minute):
+		return {"settlement":resident.settlement,"place":RoadDuties.RUNS[person].line,"activity":"driving","purpose":resident.job}
+	if not RuralKiosk.reservation(state, person, minute).is_empty():
+		return {"settlement":"lipki","place":RuralKiosk.SITE,"activity":"at_kiosk"}
+	var meeting := RoadsideStories.reservation(state, person, minute)
+	if not meeting.is_empty():
+		return {"settlement": resident.settlement, "place": meeting, "activity": "at_roadside"}
+	var trip := Outings.at(resident, minute)
+	if not trip.is_empty():
+		return {"settlement": resident.settlement, "place": resident.settlement + ".walk." + str(trip.lane),
+			"activity": "walking" if trip.walking else "waiting", "purpose": trip.kind}
 	var hour: int = posmod(minute, 1440)
 	var day: int = floori(float(minute) / 1440.0)
 	var weekend := posmod(day + 4, 7) in [5, 6]
@@ -118,7 +180,7 @@ func observe(kind: String, place: String, minute: int, observers: Array, details
 			_add_memory(observer, id, observer, 1.0, minute)
 	return id
 
-func share(speaker: String, listener: String, minute: int) -> bool:
+func share(speaker: String, listener: String, minute: int, event := -1) -> bool:
 	if speaker == listener or not people.has(speaker) or not people.has(listener):
 		return false
 	if not people[speaker].acquaintances.has(listener) and not people[listener].acquaintances.has(speaker):
@@ -129,6 +191,8 @@ func share(speaker: String, listener: String, minute: int) -> bool:
 	var memories: Array = state.region_memories.get(speaker, [])
 	for source in range(memories.size() - 1, -1, -1):
 		var memory: Dictionary = memories[source]
+		if event >= 0 and int(memory.event) != event:
+			continue
 		if float(memory.confidence) <= 0.4:
 			continue
 		if minute - int(memory.minute) >= 4320:
@@ -151,7 +215,7 @@ func _generate_location(row: Array, index: int) -> void:
 	records[id] = {
 		"id": id, "name": row[1], "x_percent": Atlas.SETTLEMENTS[id].x * 100.0,
 		"z_percent": Atlas.SETTLEMENTS[id].y * 100.0,
-		"count": number, "city": city, "parent": row[5], "landmark": row[6],
+		"count": number, "original_count": number, "city": city, "parent": row[5], "landmark": row[6],
 		"residents": resident_ids, "addresses": home_ids,
 	}
 	for fixed in CAST.get(id, []):
@@ -163,6 +227,61 @@ func _generate_location(row: Array, index: int) -> void:
 			base.job_end = 1360
 		people[fixed[0]] = base
 		resident_ids.append(fixed[0])
+	_add_households(row, number, rng)
+	for person in resident_ids:
+		if people[person].address.is_empty():
+			var household: Array[String] = [person]
+			if person == "hero":
+				household.append("valentina")
+			_assign_home(id, str(row[1]), home_ids, household)
+	for i in range(resident_ids.size()):
+		var person := resident_ids[i]
+		var neighbor := resident_ids[(i + 1) % resident_ids.size()]
+		if not people[person].acquaintances.has(neighbor):
+			people[person].acquaintances.append(neighbor)
+	if id == "brod":
+		people.rita.acquaintances.append_array(["sanya", "lekha", "driver_kostya"])
+		people.lekha.acquaintances.append("driver_kostya")
+
+func _expand_location(row: Array, index: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed + 2000003 + index * 104729
+	var district: Dictionary = records[row[0]]
+	var original: int = district.original_count
+	var target := CITY_POPULATION
+	if not district.city:
+		target = rng.randi_range(maxi(original, VILLAGE_MIN), VILLAGE_MAX)
+	_add_households(row, target, rng)
+	district.count = target
+	var ids: Array = district.residents
+	for i in range(original, target):
+		var resident: Dictionary = people[ids[i]]
+		var neighbor: String = ids[(i + 1) % target]
+		if neighbor not in resident.acquaintances:
+			resident.acquaintances.append(neighbor)
+
+	if district.city:
+		var worker: Dictionary = people[str(row[0]) + ".200"]
+		var employer: Dictionary = Employment.DATA[row[0]]
+		worker.employer = "employer_" + str(row[0])
+		worker.job = employer.job
+		worker.job_start = employer.start
+		worker.job_end = employer.end
+
+
+func venue_staff(town: String, venue: String) -> Array:
+	# Existing save files store purchases and witnesses by resident ID.
+	var district: Dictionary = records[town]
+	var staff_pool: Array = district.residents.slice(0, int(district.original_count))
+	staff_pool.erase("hero")
+	var first := posmod(venue.hash(), staff_pool.size())
+	return [staff_pool[first], staff_pool[(first + 1) % staff_pool.size()]]
+
+
+func _add_households(row: Array, number: int, rng: RandomNumberGenerator) -> void:
+	var id: String = row[0]
+	var resident_ids: Array[String] = records[id].residents
+	var home_ids: Array[String] = records[id].addresses
 	while resident_ids.size() < number:
 		var household := rng.randi_range(2, 4)
 		var surname := str(_pick(SURNAMES, rng))
@@ -182,20 +301,6 @@ func _generate_location(row: Array, index: int) -> void:
 			resident_ids.append(person)
 			created.append(person)
 		_assign_home(id, str(row[1]), home_ids, created)
-	for person in resident_ids:
-		if people[person].address.is_empty():
-			var household: Array[String] = [person]
-			if person == "hero":
-				household.append("valentina")
-			_assign_home(id, str(row[1]), home_ids, household)
-	for i in range(resident_ids.size()):
-		var person := resident_ids[i]
-		var neighbor := resident_ids[(i + 1) % resident_ids.size()]
-		if not people[person].acquaintances.has(neighbor):
-			people[person].acquaintances.append(neighbor)
-	if id == "brod":
-		people.rita.acquaintances.append_array(["sanya", "lekha", "driver_kostya"])
-		people.lekha.acquaintances.append("driver_kostya")
 
 func _make_resident(id: String, settlement: String, name: String, age: int, job: String,
 		rng: RandomNumberGenerator, favorite: String) -> Dictionary:

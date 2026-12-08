@@ -1,66 +1,419 @@
-extends Node3D
+extends CharacterBody3D
 
 const SEDAN := preload("res://vehicles/sedan.glb")
 const START := Vector3(8, 0, 13)
-const STREET_END := 207.0
+const STEP := 1.0 / 60.0
+const MAX_FRAME := 0.10
+const WORLD_MASK := 1
+const VEHICLE_LAYER := 4
+const OBSTACLES := WORLD_MASK | VEHICLE_LAYER
+const PROFILES := {
+	"sedan": {
+		"forward": 17.0, "reverse": 5.6, "accel": 5.7, "brake": 10.6, "coast": 2.5,
+		"wheelbase": 2.287, "track": 1.62, "wheel_radius": 0.289, "steer": 0.58,
+		"hull": Vector3(1.62, 1.03, 3.66), "hull_center": Vector3(0, 0.793, 0),
+		"step": 0.23, "spring": 80.0, "damping": 13.0, "roll": 0.15,
+	},
+	"ambulance": {
+		"forward": 14.5, "reverse": 4.6, "accel": 4.2, "brake": 8.9, "coast": 2.2,
+		"wheelbase": 2.87, "track": 1.83, "wheel_radius": 0.326, "steer": 0.52,
+		"hull": Vector3(1.99, 1.61, 4.69), "hull_center": Vector3(0, 1.10, 0),
+		"step": 0.28, "spring": 63.0, "damping": 11.0, "roll": 0.19,
+	},
+}
 
 var speed := 0.0
-var sign_z := 1.0
-var wheels: Array[Node3D] = []
 var collision_speed := 0.0
+var impact_driver := ""
+var braking := false
+var wetness := 0.0
+var profile := "sedan"
+var grounded_wheels := 0
+
+var _spec: Dictionary = PROFILES.sedan
+var wear := 0
+var improved_brakes := false
+var _scuffs: MeshInstance3D
+var _model: Node3D
+var _hull: CollisionShape3D
+var _stop_lamps: Node3D
+var _wheels: Array[Node3D] = []
+var _wheel_mesh_positions: Array[Vector3] = []
+var _wheel_offsets: Array[Vector3] = []
+var _wheel_spin := 0.0
+var _steering := 0.0
+var _vertical_speed := 0.0
+var _travel_direction := Vector3.FORWARD
+var _last_position := START
+var _safe_position := START
+var _safe_yaw := PI
+var _gear_wait := 0.0
+var _accumulator := 0.0
 
 
 func _ready() -> void:
 	position = START
-	var body := SEDAN.instantiate() as Node3D
-	add_child(body)
+	collision_layer = VEHICLE_LAYER
+	collision_mask = OBSTACLES
+	_hull = CollisionShape3D.new()
+	add_child(_hull)
+	_model = (preload("res://vehicles/ambulance.glb") if profile == "ambulance" else SEDAN).instantiate() as Node3D
+	_model.name = "Coachwork"
+	add_child(_model)
+	_make_stop_lamps()
+	_make_scuffs()
 	for id in ["Wheel_LF", "Wheel_RF", "Wheel_LR", "Wheel_RR"]:
-		var wheel := body.find_child(id, true, false) as Node3D
-		if wheel != null:
-			wheels.append(wheel)
+		var wheel := _model.find_child(id, true, false) as Node3D
+		_wheels.append(wheel)
+		_wheel_mesh_positions.append(wheel.position if wheel != null else Vector3.ZERO)
+	set_profile(profile)
 	face_destination()
 
 
 func drive(delta: float) -> void:
-	var throttle := Input.get_axis("move_back", "move_forward")
-	var target_speed := throttle * (12.0 if throttle > 0.0 else 7.0)
-	speed = move_toward(speed, target_speed, (7.0 if throttle != 0 else 9.5) * delta)
-	var steering := Input.get_axis("move_left", "move_right")
-	position.x = clampf(position.x - sign_z * steering * delta * minf(absf(speed) * 0.42, 2.5), 6.7, 10.3)
-	var next_z := position.z + sign_z * speed * delta
-	var before := position.z
-	position.z = clampf(next_z, START.z, STREET_END)
-	var distance := (position.z - before) * sign_z
-	for wheel in wheels:
-		wheel.rotate_object_local(Vector3.RIGHT, -distance / 0.28)
-	if next_z < START.z or next_z > STREET_END:
-		speed = 0.0
+	step_controls(delta, Input.get_axis("move_back", "move_forward"), Input.get_axis("move_left", "move_right"))
 
 
 func drive_region(delta: float) -> void:
-	var throttle := Input.get_axis("move_back", "move_forward")
-	var target := throttle * (18.0 if throttle > 0.0 else 7.0)
-	speed = move_toward(speed, target, (8.0 if throttle != 0.0 else 10.0) * delta)
-	var steering := Input.get_axis("move_right", "move_left")
-	rotation.y += steering * clampf(speed / 4.5, -1.0, 1.0) * delta * 1.18
-	var motion := -basis.z * (speed * delta)
-	var at := position + motion
-	var floor_ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at - Vector3.UP * 2.1, 1)
-	var ground := get_world_3d().direct_space_state.intersect_ray(floor_ray)
-	var nose := position + Vector3.UP * 0.6
-	var wall_ray := PhysicsRayQueryParameters3D.create(nose, nose + motion + motion.normalized() * 1.10, 1)
-	var wall := get_world_3d().direct_space_state.intersect_ray(wall_ray)
-	if ground.is_empty() or not wall.is_empty():
-		collision_speed = absf(speed) if not wall.is_empty() else 0.0
-		speed = 0.0
+	drive(delta)
+
+
+func step_controls(delta: float, throttle: float, steering: float) -> void:
+	if not is_inside_tree() or not is_finite(delta) or delta <= 0.0:
 		return
+	if global_position.distance_squared_to(_last_position) > 1.0:
+		reset_motion()
 	collision_speed = 0.0
-	at.y = ground.position.y + 0.012
-	position = at
-	for wheel in wheels:
-		wheel.rotate_object_local(Vector3.RIGHT, -speed * delta / 0.28)
+	impact_driver = ""
+	_accumulator += minf(delta, MAX_FRAME)
+	while _accumulator + 0.000001 >= STEP:
+		_accumulator = maxf(0.0, _accumulator - STEP)
+		_tick(clampf(throttle, -1.0, 1.0), clampf(steering, -1.0, 1.0))
+	_last_position = global_position
+
+
+func set_wetness(amount: float) -> void:
+	if is_finite(amount):
+		wetness = clampf(amount, 0.0, 1.0)
+
+
+func set_profile(id: String) -> bool:
+	if not PROFILES.has(id):
+		return false
+	profile = id
+	_spec = PROFILES[id]
+	if is_instance_valid(_hull):
+		var bounds := BoxShape3D.new()
+		bounds.size = _spec.hull
+		_hull.shape = bounds
+		_hull.position = _spec.hull_center
+	var half_track := float(_spec.track) * 0.5
+	var half_base := float(_spec.wheelbase) * 0.5
+	_wheel_offsets = [
+		Vector3(-half_track, 0, -half_base), Vector3(half_track, 0, -half_base),
+		Vector3(-half_track, 0, half_base), Vector3(half_track, 0, half_base),
+	]
+	speed = clampf(speed, -float(_spec.reverse), float(_spec.forward))
+	return true
+
+
+func reset_motion() -> void:
+	speed = 0.0
+	velocity = Vector3.ZERO
+	_vertical_speed = 0.0
+	_steering = 0.0
+	_gear_wait = 0.0
+	braking = false
+	if is_instance_valid(_stop_lamps):
+		_stop_lamps.hide()
+	collision_speed = 0.0
+	impact_driver = ""
+	_accumulator = 0.0
+	_travel_direction = -global_basis.z.normalized()
+	_last_position = global_position
+	_safe_position = global_position
+	_safe_yaw = rotation.y
 
 
 func face_destination() -> void:
-	sign_z = -1.0 if position.z > 100.0 else 1.0
-	rotation.y = PI if sign_z > 0.0 else 0.0
+	rotation.y = PI if position.z <= 100.0 else 0.0
+	reset_motion()
+
+
+func save_state() -> Dictionary:
+	return {
+		"position": _packed(position), "yaw": rotation.y, "speed": speed, "vertical_speed": _vertical_speed,
+		"steering": _steering, "wheel_spin": _wheel_spin, "wetness": wetness, "profile": profile,
+		"gear_wait": _gear_wait, "braking": braking, "accumulator": _accumulator,
+		"travel": _packed(_travel_direction), "safe_position": _packed(_safe_position), "safe_yaw": _safe_yaw,
+		"body_tilt": _packed(_model.rotation) if is_instance_valid(_model) else [0.0, 0.0, 0.0],
+	}
+
+
+func restore_state(snapshot: Dictionary) -> void:
+	if snapshot.is_empty():
+		return
+	set_profile(str(snapshot.get("profile", "sedan")))
+	position = _unpack(snapshot.get("position"), position)
+	rotation.y = _finite(snapshot.get("yaw"), rotation.y)
+	reset_motion()
+	speed = clampf(_finite(snapshot.get("speed"), 0.0), -float(_spec.reverse), float(_spec.forward))
+	_vertical_speed = clampf(_finite(snapshot.get("vertical_speed"), 0.0), -25.0, 12.0)
+	_steering = clampf(_finite(snapshot.get("steering"), 0.0), -float(_spec.steer), float(_spec.steer))
+	_gear_wait = clampf(_finite(snapshot.get("gear_wait"), 0.0), 0.0, 0.18)
+	_accumulator = clampf(_finite(snapshot.get("accumulator"), 0.0), 0.0, STEP)
+	_wheel_spin = fposmod(_finite(snapshot.get("wheel_spin"), 0.0), TAU)
+	set_wetness(_finite(snapshot.get("wetness"), 0.0))
+	braking = bool(snapshot.get("braking", false))
+	if is_instance_valid(_stop_lamps):
+		_stop_lamps.visible = braking
+	var travel := _unpack(snapshot.get("travel"), _travel_direction)
+	travel.y = 0.0
+	if travel.length_squared() > 0.01:
+		_travel_direction = travel.normalized()
+	_safe_position = _unpack(snapshot.get("safe_position"), global_position)
+	_safe_yaw = _finite(snapshot.get("safe_yaw"), rotation.y)
+	if is_instance_valid(_model):
+		_model.rotation = _unpack(snapshot.get("body_tilt"), Vector3.ZERO)
+
+
+func safe_exit_point() -> Vector3:
+	if not is_inside_tree():
+		return Vector3.INF
+	var space := get_world_3d().direct_space_state
+	var clearance := CapsuleShape3D.new()
+	clearance.radius = 0.30
+	clearance.height = 1.69
+	var right := global_basis.x.normalized()
+	var side_distance := (_spec.hull as Vector3).x * 0.5 + clearance.radius + 0.24
+	for side in [-1.0, 1.0]:
+		for near_door in [0.16, -0.43, 0.65]:
+			var next: Vector3 = global_position + right * side_distance * float(side) + global_basis.z * float(near_door)
+			var ray := PhysicsRayQueryParameters3D.create(next + Vector3.UP * 1.1, next - Vector3.UP * 1.3, WORLD_MASK)
+			var floor := space.intersect_ray(ray)
+			if floor.is_empty() or floor.normal.y < 0.61:
+				continue
+			var exit: Vector3 = floor.position + Vector3.UP * 0.055
+			var query := PhysicsShapeQueryParameters3D.new()
+			query.shape = clearance
+			query.transform = Transform3D(Basis.IDENTITY, exit + Vector3.UP * clearance.height * 0.5)
+			query.collision_mask = OBSTACLES
+			if space.intersect_shape(query, 1).is_empty():
+				return exit
+	return Vector3.INF
+
+
+func _tick(throttle: float, steering: float) -> void:
+	var grip := lerpf(1.0, 0.61, wetness)
+	_update_power(throttle, grip)
+	var steer_limit := float(_spec.steer) * lerpf(1.0, 0.42, clampf(absf(speed) / float(_spec.forward), 0.0, 1.0))
+	_steering = move_toward(_steering, steering * steer_limit, 2.0 * STEP)
+	var turning := -tan(_steering) * speed * grip / float(_spec.wheelbase)
+	var new_yaw := rotation.y + turning * STEP
+	if absf(turning) < 0.0001 or _yaw_clear(new_yaw):
+		rotation.y = new_yaw
+	else:
+		collision_speed = maxf(collision_speed, absf(speed) * 0.35)
+		speed *= 0.82
+		turning = 0.0
+	var forward := -global_basis.z.normalized()
+	var tracking := 1.0 - exp(-lerpf(22.0, 5.4, wetness) * STEP)
+	_travel_direction = forward if absf(speed) < 0.08 else _travel_direction.lerp(forward, tracking).normalized()
+	var horizontal := _travel_direction * speed * STEP
+	var initial := global_position
+	var support := _contacts(initial + horizontal, global_basis)
+	grounded_wheels = support.count
+	if grounded_wheels >= 2:
+		var deflection: float = support.height - initial.y
+		_vertical_speed += deflection * float(_spec.spring) * STEP
+		_vertical_speed *= exp(-float(_spec.damping) * STEP)
+	else:
+		_vertical_speed = maxf(-25.0, _vertical_speed - 16.0 * STEP)
+	var motion := horizontal + Vector3.UP * _vertical_speed * STEP
+	var collision := move_and_collide(motion, false, 0.012)
+	if collision != null:
+		_respond(collision, horizontal)
+	var moved := global_position - initial
+	velocity = moved / STEP
+	if horizontal.length_squared() > 0.000004:
+		var actual_speed := absf(velocity.dot(_travel_direction))
+		if actual_speed < absf(speed) * 0.72:
+			speed = signf(speed) * actual_speed
+	_wheel_spin = fposmod(_wheel_spin - moved.dot(forward) / float(_spec.wheel_radius), TAU)
+	_animate(support, turning)
+	if grounded_wheels == 4 and collision == null:
+		_safe_position = global_position
+		_safe_yaw = rotation.y
+	elif global_position.y < _safe_position.y - 17.0:
+		global_position = _safe_position
+		rotation.y = _safe_yaw
+		reset_motion()
+
+
+func _update_power(throttle: float, grip: float) -> void:
+	braking = absf(speed) > 0.08 and throttle * speed < 0.0
+	_gear_wait = maxf(0.0, _gear_wait - STEP)
+	if braking:
+		speed = move_toward(speed, 0.0, float(_spec.brake) * (1.25 if improved_brakes else 1.0) * grip * absf(throttle) * STEP)
+		if absf(speed) < 0.08:
+			speed = 0.0
+			_gear_wait = 0.12
+	elif absf(throttle) > 0.01 and _gear_wait <= 0.0:
+		var limit := float(_spec.forward) if throttle > 0.0 else float(_spec.reverse)
+		speed = move_toward(speed, throttle * limit, float(_spec.accel) * (1.0-wear*.004) * grip * absf(throttle) * STEP)
+	else:
+		speed = move_toward(speed, 0.0, float(_spec.coast) * STEP)
+
+
+func _yaw_clear(yaw: float) -> bool:
+	var aligned := Basis(Vector3.UP, yaw)
+	var check := PhysicsShapeQueryParameters3D.new()
+	check.shape = _hull.shape
+	check.transform = Transform3D(aligned, global_position + aligned * _hull.position)
+	check.collision_mask = OBSTACLES
+	check.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(check, 1).is_empty()
+
+
+func _contacts(at: Vector3, basis_yaw: Basis) -> Dictionary:
+	var heights: Array[float] = []
+	var ground_hits := 0
+	var sum := 0.0
+	var space := get_world_3d().direct_space_state
+	for offset in _wheel_offsets:
+		var wheel := at + basis_yaw * offset
+		var probe := PhysicsRayQueryParameters3D.create(
+			wheel + Vector3.UP * (float(_spec.step) + 0.025), wheel - Vector3.UP * 0.74, WORLD_MASK)
+		probe.exclude = [get_rid()]
+		var ground := space.intersect_ray(probe)
+		if ground.is_empty() or ground.normal.y < 0.61:
+			heights.append(INF)
+		else:
+			var height: float = ground.position.y
+			heights.append(height)
+			sum += height
+			ground_hits += 1
+	var average := sum / ground_hits if ground_hits > 0 else at.y
+	return {"count": ground_hits, "height": average, "corners": heights}
+
+
+func _respond(collision: KinematicCollision3D, horizontal: Vector3) -> void:
+	var normal := collision.get_normal()
+	if normal.y > 0.57:
+		_vertical_speed = maxf(_vertical_speed, 0.0)
+		if collision.get_remainder().length_squared() > 0.000001:
+			move_and_collide(collision.get_remainder().slide(normal), false, 0.012)
+		return
+	var approach := maxf(0.0, -horizontal.normalized().dot(normal))
+	var strength := absf(speed) * approach
+	if strength >= collision_speed:
+		var struck := collision.get_collider()
+		impact_driver = str(struck.get_meta("driver_id", "")) if is_instance_valid(struck) else ""
+	collision_speed = maxf(collision_speed, strength)
+	speed *= 1.0 - clampf(approach * 1.55, 0.35, 1.0)
+	if approach < 0.65:
+		var slide := collision.get_remainder().slide(normal)
+		slide.y = 0.0
+		if slide.length_squared() > 0.000001:
+			move_and_collide(slide, false, 0.012)
+
+
+func _animate(support: Dictionary, turning: float) -> void:
+	var corners: Array = support.corners
+	var height: float = support.height
+	var front := (_height(corners[0], height) + _height(corners[1], height)) * 0.5
+	var rear := (_height(corners[2], height) + _height(corners[3], height)) * 0.5
+	var left := (_height(corners[0], height) + _height(corners[2], height)) * 0.5
+	var right := (_height(corners[1], height) + _height(corners[3], height)) * 0.5
+	var pitch := clampf(atan2(front - rear, float(_spec.wheelbase)), -0.38, 0.38)
+	var bank := clampf(turning * absf(speed) * 0.023, -float(_spec.roll), float(_spec.roll))
+	var roll := clampf(atan2(right - left, float(_spec.track)) + bank, -0.42, 0.42)
+	_model.rotation.x = lerp_angle(_model.rotation.x, pitch, 0.17)
+	_model.rotation.z = lerp_angle(_model.rotation.z, roll, 0.17)
+	_stop_lamps.visible = braking
+	for index in range(_wheels.size()):
+		var wheel := _wheels[index]
+		if wheel == null:
+			continue
+		var rest := _wheel_mesh_positions[index]
+		var corner_offset := _height(corners[index], height) - height
+		wheel.position.y = rest.y + clampf(corner_offset * 0.30, -0.14, 0.14)
+		var steer := -_steering if index < 2 else 0.0
+		wheel.basis = Basis(Vector3.UP, steer) * Basis(Vector3.RIGHT, _wheel_spin)
+
+
+func set_condition(damage: int, better_brakes: bool) -> void:
+	wear = clampi(damage,0,100)
+	improved_brakes = better_brakes
+	if is_instance_valid(_scuffs):
+		_scuffs.visible = wear >= 8
+		_scuffs.scale.x = clampf(float(wear)/38,.45,1.4)
+
+
+func paint_private() -> void:
+	for mesh: MeshInstance3D in _model.find_children("*","MeshInstance3D",true,false):
+		for i in mesh.get_surface_override_material_count():
+			var old := mesh.get_active_material(i) as StandardMaterial3D
+			if old != null and old.resource_name in ["Эмаль","Фаски эмали","Капот","Матовая крыша"]:
+				var paint := old.duplicate() as StandardMaterial3D
+				paint.albedo_color = Color("#497197")
+				mesh.set_surface_override_material(i,paint)
+
+
+func _make_scuffs() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#5b4c40")
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	surface.set_material(mat)
+	var rear := 2.382 if profile == "ambulance" else 1.898
+	for i in 4:
+		var left := Vector3(-.42+i*.12,.51+i*.015,rear)
+		for at in [left,left+Vector3(.20,.023,0),left+Vector3(.31,.078,0)]:
+			surface.set_normal(Vector3.BACK)
+			surface.add_vertex(at)
+	_scuffs = MeshInstance3D.new()
+	_scuffs.mesh = surface.commit()
+	_model.add_child(_scuffs)
+	_scuffs.hide()
+
+
+func _make_stop_lamps() -> void:
+	_stop_lamps = Node3D.new()
+	_stop_lamps.name = "StopLamps"
+	_model.add_child(_stop_lamps)
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(0.256, 0.083)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("#d44b33")
+	material.emission_enabled = true
+	material.emission = Color("#de4028")
+	material.emission_energy_multiplier = 1.48
+	for side in [-1.0, 1.0]:
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = mesh
+		lamp.material_override = material
+		lamp.position = Vector3(side*.77,.91,2.325) if profile=="ambulance" else Vector3(side*.546,.655,1.864)
+		_stop_lamps.add_child(lamp)
+	_stop_lamps.hide()
+
+
+func _height(value: float, fallback: float) -> float:
+	return value if is_finite(value) else fallback
+
+
+func _finite(value: Variant, fallback: float) -> float:
+	if value is int or value is float:
+		return float(value) if is_finite(float(value)) else fallback
+	return fallback
+
+
+func _packed(vector: Vector3) -> Array:
+	return [vector.x, vector.y, vector.z]
+
+
+func _unpack(data: Variant, fallback: Vector3) -> Vector3:
+	if data is Array and data.size() == 3:
+		return Vector3(_finite(data[0], fallback.x), _finite(data[1], fallback.y), _finite(data[2], fallback.z))
+	return fallback

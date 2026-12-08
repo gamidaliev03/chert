@@ -28,7 +28,9 @@ func _init(story: Campaign, transit: Transport, citizens: Population) -> void:
 	})
 
 func panel(site: String) -> Dictionary:
-	if not campaign.progress.missions.has("m06") or campaign.progress.ending != "" or not PLACES.has(site):
+	if campaign.progress.intro != "passed" or campaign.progress.ending != "" or not PLACES.has(site):
+		return {}
+	if site not in ["apartment", "pawnshop"] and not campaign.progress.missions.has("m06"):
 		return {}
 	var line: String
 	var options: Array = []
@@ -42,6 +44,8 @@ func panel(site: String) -> Dictionary:
 				options.append(["Лично вернуть серьги", "return_earrings"])
 			elif state.earrings == "pawnshop" and not state.forgiven:
 				options.append(["Рассказать, где серьги", "confess"])
+			elif state.earrings == "station_bail":
+				line = "Коробочка пуста. Серёжки записали в залог в дежурной части."
 			options.append(["Собрать действующие договоры", "collect_docs"])
 			if not state.mother_agreed and (state.forgiven or not state.pledged_by_hero):
 				options.append(["Предложить маме поехать на остров", "invite_mother"])

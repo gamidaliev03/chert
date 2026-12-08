@@ -1,0 +1,21 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://art/kunis_slot/slot.glb" id="1"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_cabinet"]
+size = Vector3(0.68, 1.44, 0.62)
+
+[node name="KunisSlot" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("1")]
+
+[node name="Solid" type="StaticBody3D" parent="."]
+
+[node name="Cabinet" type="CollisionShape3D" parent="Solid"]
+position = Vector3(0, 0.72, 0)
+shape = SubResource("BoxShape3D_cabinet")
+
+[node name="PlayerSocket" type="Marker3D" parent="."]
+position = Vector3(0, 0, 0.85)
+
+[node name="Footing" type="Marker3D" parent="."]

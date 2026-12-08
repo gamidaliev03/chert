@@ -5,7 +5,10 @@ extends Node3D
 signal venue_activated(id: String)
 
 const Atlas := preload("res://world/region_atlas.gd")
+const KunisNight := preload("res://world/kunis_night.gd")
+const ArcadeCabinet := preload("res://art/kunis_slot/slot.tscn")
 const WORN := preload("res://world/worn_surface.gdshader")
+const Reach := preload("res://core/interaction_reach.gd")
 const CATALOG_PATH := "res://world/data/author_leisure_places.json"
 const LOTS_PER_STREET := 6
 const TOWNS_WITH_SECOND_ROW := ["brod", "yar", "plyos", "tumannyi_log", "bereg"]
@@ -20,19 +23,21 @@ const FACADES := ["#999b81", "#949379", "#849490", "#aa8979", "#a69c87", "#87877
 const ACCENTS := ["#626f5a", "#8a5547", "#486263", "#71594c", "#747373", "#6d5350"]
 const DRESS := {
 	"stone": "#b2a48f", "shadow": "#574e48", "tin": "#505652", "steel": "#77827a",
-	"wood": "#775b46", "brick": "#846e60", "amber": "#ddb67c", "paper": "#e7d9b9",
+	"wood": "#775b46", "brick": "#846e60", "amber": "#ddb67c", "paper": "#e7d9b9", "pine": "#4d6c59",
 	"putty": "#a39685", "glass": "#5d6f6c", "floor": "#9b846e", "glass_light": "#a89d7c",
 }
 
 var last_error := ""
 var _venues := {}
 var _active := {}
+var _locker_weighted := false
 var _opened := {}
 var _status_text := {}
 var _palette := {}
 var _batches := {}
 var _shape := BoxMesh.new()
 var _follow_at := Vector3.INF
+var _neon_paints := {}
 
 
 func configure(regions: Node3D, source: Variant = null) -> bool:
@@ -52,6 +57,8 @@ func configure(regions: Node3D, source: Variant = null) -> bool:
 		return _fail("В каталоге нет списка заведений.")
 	var by_town := {}
 	var ids := {}
+	var night_slots := {}
+	var resolved := {}
 	for raw in source:
 		if not raw is Dictionary:
 			return _fail("Одна из записей каталога имеет неверный формат.")
@@ -68,12 +75,20 @@ func configure(regions: Node3D, source: Variant = null) -> bool:
 		entry["settlement"] = town
 		entry["name"] = title
 		entry["rank"] = float(raw.get("order", raw.get("slot", 1000.0)))
+		if entry.has("night_slot"):
+			var slot := int(entry.night_slot)
+			if town != "bereg" or slot < 0 or slot >= KunisNight.LOTS or night_slots.has(slot):
+				return _fail("Проверьте ночной адрес «%s»." % title)
+			night_slots[slot] = true
+			var front := KunisNight.frontage(slot)
+			entry.merge(_frontage_plot(regions, front.door, front.facing, float(front.yaw), slot), true)
+			resolved[id] = entry
+			continue
 		var lots: Array = by_town.get_or_add(town, [])
 		lots.append(entry)
 		var capacity := LOTS_PER_STREET * (2 if town in TOWNS_WITH_SECOND_ROW else 1)
 		if lots.size() > capacity:
 			return _fail("В поселении «%s» больше заведений, чем уличных адресов." % town)
-	var resolved := {}
 	for town in by_town:
 		var lots: Array = by_town[town]
 		lots.sort_custom(_catalog_order)
@@ -102,19 +117,25 @@ func count_by_settlement() -> Dictionary:
 	return counts
 
 
+func is_nearby(id: String) -> bool:
+	return _active.has(id)
+
+
 func entry(id: String) -> Dictionary:
 	return _venues.get(id, {}).duplicate(true)
 
 
-func nearest(at: Vector3, radius := 2.2) -> String:
+func nearest(at: Vector3, radius := 2.2, require_access := false) -> String:
 	var chosen := ""
 	var limit := radius * radius
 	for id in _active:
 		var candidate: Dictionary = _venues[id]
-		var distance := at.distance_squared_to(candidate.point)
-		var distance_inside := at.distance_squared_to(candidate.inside)
-		distance = minf(distance, distance_inside)
-		if distance < limit or (is_equal_approx(distance, limit) and (chosen.is_empty() or id < chosen)):
+		for point: Vector3 in [candidate.point, candidate.inside]:
+			var distance := at.distance_squared_to(point)
+			if distance > limit or (is_equal_approx(distance, limit) and not chosen.is_empty() and id >= chosen):
+				continue
+			if require_access and not Reach.clear(get_world_3d(), at, point):
+				continue
 			chosen = id
 			limit = distance
 	return chosen
@@ -159,10 +180,14 @@ func set_open(id: String, opened: bool) -> bool:
 	if _venues[id].existing:
 		# Both leaves of the authored frontage are already physically open.
 		return opened
+	if _opened.has(id) and _opened[id] == opened:
+		return true
 	_opened[id] = opened
 	if not _active.has(id):
 		return true
 	var active: Dictionary = _active[id]
+	if active.has("neon"):
+		active.neon.visible = opened
 	if not active.has("hinge"):
 		return false
 	var hinge: Node3D = active.hinge
@@ -192,10 +217,18 @@ func _parcel(regions: Node3D, town: String, index: int) -> Dictionary:
 		xz = Vector2(-3.04, BROD_WEST[column]) if other_side else Vector2(19.73, BROD_EAST[column])
 		face = Vector2(1.0 if other_side else -1.0, 0)
 		yaw = PI * 0.5 if other_side else -PI * 0.5
+	return _frontage_plot(regions, xz, face, yaw, index)
+
+
+func _frontage_plot(regions: Node3D, xz: Vector2, face: Vector2, yaw: float, index: int) -> Dictionary:
 	var sidewalk := xz + face * APPROACH
 	var center := xz - face * 2.7
 	var back := xz - face * 5.55
 	var height := maxf(_ground(regions, xz), maxf(_ground(regions, center), _ground(regions, back)))
+	var across := face.orthogonal() * 3.0
+	for shoulder in [-across, across]:
+		for cross_section in [xz, center, back]:
+			height = maxf(height, _ground(regions, cross_section + shoulder))
 	var door := Vector3(xz.x, height, xz.y)
 	var view := Vector3(sidewalk.x, _ground(regions, sidewalk), sidewalk.y)
 	var inside := door - Vector3(face.x, 0.0, face.y) * 0.97
@@ -258,12 +291,119 @@ func _spawn_front(data: Dictionary) -> void:
 	_box("wood", Vector3(-1.73, 0.51, -3.04), Vector3(1.56, 1.01, 0.71))
 	_box("stone", Vector3(-1.73, 1.01, -3.04), Vector3(1.62, 0.073, 0.76))
 	_box("floor", Vector3(0, 0.041, -0.20), Vector3(1.06, 0.025, 0.58))
+	if data.has("night_slot"):
+		_night_room(frontage, str(data.kind), accent_key)
+		_night_frontage(frontage, data, facade_key, accent_key)
 	if data.get("kind") in ["gym", "fitness", "outdoor_gym"]:
 		_gym(group)
+	if data.id == "leisure_brod_podval" and ResourceLoader.exists("res://art/gym_key/locker_key.tscn"):
+		var locker_prop: Node3D = load("res://art/gym_key/locker_key.tscn").instantiate()
+		locker_prop.name = "LockerKey"
+		locker_prop.position = Vector3(-1.39, 1.052, -2.85)
+		group.add_child(locker_prop)
+		locker_prop.call("set_weighted", _locker_weighted)
 	_flush(group)
 	var status := _make_status(group, Vector3(1.86, 0.56, 0.12), _status_text.get(data.id, ""))
 	_active[data.id] = {"scene": group, "status": status,
 		"hinge": _door(group, accent_key, bool(_opened.get(data.id, false)))}
+	if data.has("night_slot"):
+		var neon := _neon(group, int(data.night_slot), str(data.kind))
+		neon.visible = bool(_opened.get(data.id, false))
+		_active[data.id].neon = neon
+
+
+func _night_room(body: StaticBody3D, kind: String, trim: String) -> void:
+	match kind:
+		"casino":
+			_wall(body, "wood", Vector3(-1.13, .44, -4.26), Vector3(1.52, .88, .92))
+			_box("pine", Vector3(-1.13, .905, -4.26), Vector3(1.65, .065, 1.01))
+			for x in [1.17, 1.97]:
+				var cabinet := ArcadeCabinet.instantiate() as Node3D
+				body.add_child(cabinet)
+				cabinet.position = Vector3(x, .03, -4.8)
+		"karaoke", "adult_cabaret":
+			_wall(body, trim, Vector3(0, .10, -4.73), Vector3(3.32, .20, 1.36))
+			_box("wood", Vector3(0, .20, -4.71), Vector3(3.36, .042, 1.39))
+			for side in [-1, 1]:
+				var x := float(side) * 1.45
+				_box("tin", Vector3(x, .71, -4.24), Vector3(.051, .98, .051))
+				_box("amber", Vector3(x, 1.22, -4.24), Vector3(.095, .095, .18))
+		"wine_stand", "pour_house":
+			for i in 5:
+				var x := -2.25 + float(i) * .24
+				_box("pine", Vector3(x, 1.15, -3.23), Vector3(.116, .23, .11))
+				_box("amber", Vector3(x, 1.30, -3.23), Vector3(.065, .078, .062))
+			_box(trim, Vector3(-1.73, .81, -2.67), Vector3(1.49, .16, .04))
+
+
+func _night_frontage(body: StaticBody3D, data: Dictionary, face: String, trim: String) -> void:
+	match str(data.kind):
+		"casino":
+			_wall(body, face, Vector3(0, 3.79, -2.86), Vector3(6.22, 1.86, 5.71))
+			_box("tin", Vector3(0, 4.78, -2.84), Vector3(6.52, .24, 5.91))
+			_box(trim, Vector3(0, 4.56, .075), Vector3(6.22, .17, .14))
+			for i in 5:
+				var x := (float(i) - 2.0) * 1.06
+				_box("shadow", Vector3(x, 3.89, .026), Vector3(.72, .98, .091))
+				_box("glass_light" if i in [1, 3] else "glass", Vector3(x, 3.89, .091), Vector3(.54, .83, .036))
+				_box("steel", Vector3(x, 3.89, .122), Vector3(.035, .86, .044))
+			for x in [-2.88, 2.88]:
+				_box(trim, Vector3(x, 2.46, .265), Vector3(.28, 4.46, .31))
+		"adult_cabaret":
+			_box("shadow", Vector3(0, 2.43, .71), Vector3(3.94, .22, 1.76))
+			_box("brick", Vector3(0, 2.46, 1.60), Vector3(4.02, .27, .11))
+			for i in 7:
+				_box("amber", Vector3(-1.63 + float(i) * .54, 2.325, 1.18), Vector3(.20, .038, .24))
+		"karaoke":
+			if int(data.night_slot) % 3 == 0:
+				_box(trim, Vector3(0, 2.33, .55), Vector3(4.58, .092, 1.24))
+				for i in 8:
+					_box("putty", Vector3(-1.98 + float(i) * .57, 2.313, .56), Vector3(.035, .04, 1.18))
+
+
+func _neon(group: Node3D, slot: int, kind: String) -> Node3D:
+	var tint := [Color("#dc9248"), Color("#c76292"), Color("#52a997"), Color("#c56f64")]
+	var palette := slot % tint.size()
+	if not _neon_paints.has(palette):
+		var bulb := StandardMaterial3D.new()
+		bulb.albedo_color = tint[palette]
+		bulb.emission_enabled = true
+		bulb.emission = tint[palette]
+		bulb.emission_energy_multiplier = 1.2
+		_neon_paints[palette] = bulb
+	var sign := Node3D.new()
+	group.add_child(sign)
+	for height in [2.674, 3.23]:
+		_neon_tube(sign, palette, Vector3(0, height, 0.267), Vector3(5.57, .068, .044))
+	for side in [-1, 1]:
+		_neon_tube(sign, palette, Vector3(float(side) * 2.76, 2.95, .267), Vector3(.063, .56, .044))
+	if kind in ["casino", "adult_cabaret"]:
+		var glow := OmniLight3D.new()
+		glow.position = Vector3(0, 2.22, 1.28)
+		glow.light_color = tint[palette]
+		glow.light_energy = 1.28
+		glow.omni_range = 5.0
+		sign.add_child(glow)
+	return sign
+
+
+func _neon_tube(parent: Node3D, palette: int, at: Vector3, size: Vector3) -> void:
+	var strip := MeshInstance3D.new()
+	strip.mesh = _shape
+	strip.scale = size
+	strip.position = at
+	strip.material_override = _neon_paints[palette]
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(strip)
+
+
+func set_locker_weighted(weighted: bool) -> void:
+	_locker_weighted = weighted
+	if _active.has("leisure_brod_podval"):
+		var group: Node3D = _active["leisure_brod_podval"].scene
+		var prop := group.get_node_or_null("LockerKey")
+		if prop:
+			prop.call("set_weighted", weighted)
 
 
 func _gym(group: Node3D) -> void:

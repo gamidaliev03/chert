@@ -43,9 +43,18 @@ func panel(point: String) -> bool:
 				rows.append(["Разделить 1 200 ₽ поровну", _run.bind(point, "company_share", "fair")])
 				rows.append(["Оставить себе долю Риты", _run.bind(point, "company_share", "keep_rita_share")])
 			_bag_choices(rows)
+			if week.state.promised_shares.get("favor") == "fair" and _rita_debt().is_empty():
+				rows.append(["Занять у Риты 500 ₽", _borrow_from_rita])
+			if director.has_method("crew_offer") and director.crew_offer():
+				rows.append(["Позвать Лёху в мастерские", director.invite_crew_partner])
 			if week.state.items.groceries.holder == "hero":
 				rows.append(["Отдать продукты Рите", _run.bind(point, "give_groceries", "rita")])
 		"fairground":
+			if week.state.favor_done and director.get("conflict") != null:
+				if int(director.conflict.state.get("charges", 0)) == 0:
+					rows.append(["Сценический травмат «Гастролёр» · 3 хлопка · 240 ₽", director.conflict.buy_prop.bind("stage_popper")])
+				if not director.conflict.state.get("bar", false):
+					rows.append(["Театральная арматура · 160 ₽", director.conflict.buy_prop.bind("stage_bar")])
 			heading = "Павильон старого аттракциона"
 			body = "У батареи лежит списанный реквизит. Из-под брезента видна облупившаяся звезда."
 			if week.state.items.magnet.holder == "fairground":
@@ -74,6 +83,8 @@ func panel(point: String) -> bool:
 		"pawnshop":
 			heading = "Расчёт у ломбарда"
 			body = "В одном окне принимают одежду, в другом — целые упаковки. На крыльце ждёт компания."
+			if director.has_method("pawn_earrings_available") and director.pawn_earrings_available():
+				rows.append(["Показать шкатулку или квитанцию", director.pawn_earrings])
 			if int(week.state.earnings) >= 1400 and not week.state.promised_shares.has("trip"):
 				rows.append(["Отдать условленные доли  ·  400 ₽", _run.bind(point, "company_settlement", "fair")])
 				rows.append(["Оставить себе 200 ₽ Риты", _run.bind(point, "company_settlement", "keep_rita_share")])
@@ -106,10 +117,17 @@ func panel(point: String) -> bool:
 	return true
 
 func taxi_finished(receipt: String) -> bool:
-	return _run("taxi_stand", "taxi_shift", receipt)
+	return _complete_trip("taxi_stand", "taxi_shift", receipt)
 
 func favor_finished(receipt: String) -> bool:
-	return _run("food_court", "company_favor", receipt)
+	return _complete_trip("food_court", "company_favor", receipt)
+
+
+func _complete_trip(point: String, verb: String, receipt: String) -> bool:
+	if not director.week.act(point, verb, receipt):
+		return false
+	game._save()
+	return true
 
 func forwarded_summons(person: String, repeat_detail: bool) -> bool:
 	if not director.week.summon(person, repeat_detail):
@@ -157,6 +175,9 @@ func _run(point: String, verb: String, detail: String) -> bool:
 	var week: FirstWeek = director.week
 	if week.act(point, verb, detail):
 		feedback = week.last_line
+		if verb == "take_car" and director.has_method("place_work_car"):
+			director.place_work_car()
+			feedback = "Костя отдал ключ. Машина стоит у дороги, рядом со стоянкой."
 		if feedback.is_empty():
 			feedback = "Готово."
 		game._save()
@@ -165,6 +186,30 @@ func _run(point: String, verb: String, detail: String) -> bool:
 	feedback = "Пока договориться не вышло."
 	panel(point)
 	return false
+
+
+func _rita_debt() -> Dictionary:
+	for contract: Dictionary in director.week.campaign.ledger.state.contracts.values():
+		if contract.lender == "rita" and contract.borrower == "hero" and contract.closed == "":
+			return contract
+	return {}
+
+
+func _borrow_from_rita() -> void:
+	if director.hygiene.refuses_credit():
+		feedback = "Рита отстранилась. «Поговорим после душа»."
+	elif _rita_debt().is_empty():
+		var ledger = director.week.campaign.ledger
+		var now := int(director.absolute_minute)
+		var id: String = ledger.issue("rita", "hero", "neighbor", 500, now, {"site": "food_court"})
+		if not id.is_empty():
+			director.phone.advance(now)
+			director.population.observe("neighbor_lent", "food_court", now, ["rita"], {"contract": id})
+			feedback = "Рита дала 500 ₽ и сохранила твой номер. Срок записан в Чёртофоне."
+			game._save()
+		else:
+			feedback = "Рита пересчитала деньги. «Пятьсот сейчас не наберу»."
+	panel("food_court")
 
 func _statement(mode: String) -> void:
 	if director.week.police_statement(mode):

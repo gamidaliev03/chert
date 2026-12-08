@@ -14,6 +14,7 @@ var failures: int
 func _initialize() -> void:
 	_frequency()
 	_unavailable()
+	_at_arrival()
 	if failures == 0:
 		print("Taxi calls: known stops, fixed fare, one-in-ten safe detours, story exclusion and save passed.")
 	quit(failures)
@@ -64,6 +65,26 @@ func _unavailable() -> void:
 		_check(taxi.ride("brod_station").actual == "brod_market", "Without alternate safe destinations the driver stays on route")
 		taxi.resolution("brod_market")
 	_check(taxi.state.eligible == 0, "Routes without alternatives do not consume the diversion slot")
+
+
+func _at_arrival() -> void:
+	var taxi := TaxiCalls.new({"minute": 440})
+	var driver := TaxiCalls.CHARACTER_DRIVER
+	var order := taxi.buy("brod_station", "brod_market", KNOWN, [STOPS[0]], driver, false, true)
+	_check(not order.is_empty() and taxi.ledger.balance("hero") == 100000, "Deferred ride doesn't charge the booking")
+	taxi.ride("brod_station")
+	var ride := taxi.resolution("brod_market", true)
+	var loaded := TaxiCalls.new(JSON.parse_string(JSON.stringify(taxi.shared)))
+	_check(loaded.ledger.amount_due(str(ride.contract), 440) == TaxiCalls.FARE, "Fare is one real phone debt after reload")
+	_check(loaded.has_unpaid_ride() and loaded.buy("brod_station", "brod_market", KNOWN, [STOPS[0]], driver, false, true).is_empty(), "The same driver won't extend a second unpaid fare")
+	var phone := preload("res://sim/phone_calls.gd").new(loaded.shared)
+	phone.advance(440)
+	var debt: Dictionary = phone.registry()[0]
+	_check(debt.name == "Костик" and debt.meeting == "brod_market", "Driver's display name and real alighting stop are registered")
+	loaded.ledger.state.contracts[ride.contract].erase("meeting")
+	_check(phone.registry()[0].meeting == "brod_market", "Legacy taxi contract recovers its own drop-off point")
+	loaded.ledger.repay(str(ride.contract), "hero", TaxiCalls.FARE, 500)
+	_check(not loaded.has_unpaid_ride() and loaded.ledger.balance("hero") == 100000 - TaxiCalls.FARE, "Repayment settles exactly one fare")
 
 func _trip(taxi: TaxiCalls, driver: String, story: bool) -> Dictionary:
 	taxi.buy("brod_station", "brod_market", KNOWN, STOPS, driver, story)

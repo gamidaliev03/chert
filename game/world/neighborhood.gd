@@ -1,16 +1,20 @@
 extends Node3D
 
+const PlantBatches := preload("res://world/regional_prop_batches.gd")
+var _plant_batches := PlantBatches.new()
+
+const Solids := preload("res://world/prop_solids.gd")
 const BILL := preload("res://props/check_folder.glb")
 
 const PALETTE := {
-	"asphalt": "#494c4e", "road_patch": "#535355", "road_line": "#a79779",
-	"concrete": "#928d86", "curb": "#b0a69a", "joint": "#77756c", "grass": "#746e47",
+	"asphalt": "#484e53", "road_patch": "#525759", "road_line": "#a79779",
+	"concrete": "#87908f", "curb": "#a7a298", "joint": "#747b75", "grass": "#717653",
 	"cream": "#c3a78a", "green": "#82917e", "green_dark": "#657865", "green_light": "#97a18c",
 	"tile": "#91847e", "tile_light": "#a0938b", "enamel": "#873e39", "tin": "#454948",
 	"steel": "#4c5550", "steel_light": "#818681", "glass": "#52615e", "reflection": "#778886",
-	"ochre": "#ac8255", "terracotta": "#94675b", "panel": "#a3a49e", "panel_dark": "#777f7e",
-	"brick": "#8f5f55", "brick_light": "#a87a68", "plaster": "#b8aa94", "stone": "#746c60",
-	"warm_wall": "#b5906f", "apron": "#526d61", "wood": "#734e39", "wood_light": "#9c6542",
+	"ochre": "#a58764", "terracotta": "#94675b", "panel": "#a3a49e", "panel_dark": "#777f7e",
+	"brick": "#8f5f55", "brick_light": "#a87a68", "plaster": "#b7ad9d", "stone": "#746c60",
+	"warm_wall": "#b19a82", "apron": "#526d61", "wood": "#734e39", "wood_light": "#9c6542",
 	"seat": "#97553d", "linen": "#ae7358", "paper": "#e8d9b6", "pottery": "#cebc9c",
 	"trunk": "#625447", "leaf_a": "#6d7650", "leaf_b": "#858255", "leaf_c": "#566342",
 	"mountain": "#778287", "ridge": "#899391", "bottle": "#786b48", "gold": "#c39859",
@@ -24,6 +28,7 @@ const TABLE_HEIGHT := 0.79
 const RIVER := preload("res://world/riverback.gd")
 const LAMP_POOL := preload("res://world/lamp_pool.gdshader")
 const BUS_SHELTER := preload("res://world/models/stop_sadovaya.glb")
+const SADOVAYA_YARD := preload("res://art/sadovaya_yard/yard.tscn")
 const WORN_SURFACE := preload("res://world/worn_surface.gdshader")
 const WORN_MATERIALS := {
 	"apron": 0.56, "asphalt": 0.48, "concrete": 0.59, "curb": 0.8, "cream": 0.49,
@@ -70,6 +75,7 @@ func set_hour(hour: float) -> void:
 	var day := smoothstep(-0.12, 0.36, sin((hour - 6.0) * TAU / 24.0))
 	var dusk := 1.0 - smoothstep(0.02, 0.48, minf(abs(hour - 18.9), abs(hour - 6.15)) / 4.0)
 	var lamplight := 1.0 - smoothstep(0.03, 0.36, day)
+	_env.fog_light_color = Color("#263a4d").lerp(Color("#8b9ca3"), day).lerp(Color("#867987"), dusk * 0.30)
 	_env.ambient_light_color = Color("#8293bb").lerp(Color("#f1dfcb"), day).lerp(Color("#bbb0bf"), dusk * 0.52)
 	_env.ambient_light_energy = lerpf(0.42, 0.79, day) + dusk * 0.24
 	_pool_paint.set_shader_parameter("intensity", lamplight * 0.8)
@@ -91,6 +97,30 @@ func set_hour(hour: float) -> void:
 		lamp.light_energy = lerpf(1.47, 0.75, day)
 
 
+func set_weather(season: int, wet: bool) -> void:
+	Solids.rock_material().set_shader_parameter("wet",float(wet))
+	_sky.set_shader_parameter("wet", float(wet))
+	_sky.set_shader_parameter("autumn", float(season == 1))
+	_sky.set_shader_parameter("winter", float(season == 2))
+	_env.fog_depth_begin = 75.0 if wet else 155.0
+	_env.fog_depth_end = 285.0 if wet else 435.0
+	var turf := [Color(PALETTE.grass), Color("#91805b"), Color("#c7ced1"), Color("#88975d")]
+	var grass: ShaderMaterial = _material("grass")
+	grass.set_shader_parameter("paint", turf[0] if season == 2 else turf[season])
+	grass.set_shader_parameter("snow", float(season == 2))
+	grass.set_shader_parameter("rain", float(wet))
+	_material("asphalt").set_shader_parameter("paint", Color(PALETTE.asphalt).darkened(0.30 if wet else 0.0))
+	var foliage := [Color.WHITE, Color("#eeb66f"), Color("#bfc5b5"), Color("#c9e8ab")]
+	var birch: ShaderMaterial = preload("res://art/canon_grove/birch_foliage.tres")
+	birch.set_shader_parameter("fall", float(season == 1))
+	birch.set_shader_parameter("snow", float(season == 2))
+	for key: String in ["leaf_a", "leaf_b", "leaf_c"]:
+		var paint: StandardMaterial3D = _material(key)
+		paint.albedo_color = Color(PALETTE[key]) * foliage[season]
+		if season == 2:
+			paint.albedo_color = paint.albedo_color.lightened(0.32)
+
+
 func set_table_scene(food: bool, check_on_table: bool) -> void:
 	_food_props.visible = food
 	_check_props.visible = check_on_table
@@ -102,9 +132,16 @@ func _lighting() -> void:
 	_sky = ShaderMaterial.new()
 	_sky.shader = preload("res://art/canon_sky/valley.gdshader")
 	_sky.set_shader_parameter("evening_valley", preload("res://art/canon_sky/evening_valley.jpg"))
-	_sky.set_shader_parameter("ground", Color("#6b706f"))
+	_sky.set_shader_parameter("ranges_and_bay", preload("res://art/canon_sky/ranges_and_bay.jpg"))
 	sky_instance.sky_material = _sky
 	_env.sky = sky_instance
+	_env.fog_enabled = true
+	_env.fog_mode = Environment.FOG_MODE_DEPTH
+	_env.fog_depth_begin = 145.0
+	_env.fog_depth_end = 435.0
+	_env.fog_density = 0.95
+	_env.fog_sky_affect = 0.0
+	_env.fog_aerial_perspective = 0.92
 	_env.background_mode = Environment.BG_SKY
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.ambient_light_sky_contribution = 0.0
@@ -152,6 +189,8 @@ func _street() -> void:
 			_block("road_patch", Vector3(8.3, -0.038, z + 0.2), Vector3(3.7, 0.004, _seed.randf_range(1.2, 3.1)))
 	for index in 7:
 		_block("road_line", Vector3(4.90 + index * 1.32, -0.034, 22.8), Vector3(0.72, 0.008, 2.9))
+		_block("road_line", Vector3(4.90 + index * 1.32, -0.034, 60.20), Vector3(0.72, 0.008, 1.94))
+	_block("concrete", Vector3(-6.42, 0.004, 60.19), Vector3(7.75, 0.007, 1.96))
 	_block("road_line", Vector3(6.36, -0.033, 15.2), Vector3(0.09, 0.007, 4.2))
 	_block("road_line", Vector3(9.55, -0.033, 15.2), Vector3(0.09, 0.007, 4.2))
 	_block("road_line", Vector3(7.96, -0.033, 13.1), Vector3(3.22, 0.007, 0.09))
@@ -169,6 +208,11 @@ func _street() -> void:
 	_apartment(Vector3(25.0, 0, 183), 4, 5, "panel", PI)
 	_apartment(Vector3(-8.0, 0, HOME_Z + 8.6), 5, 5, "panel_dark")
 	_shop(Vector3(-7.0, 0, HOME_Z - 0.8), Vector3(5.2, 3.0, 5.0), "green", "САДОВАЯ, 12", "ПОДЪЕЗД  2")
+	var yard := SADOVAYA_YARD.instantiate() as Node3D
+	add_child(yard)
+	yard.position = Vector3(-22.5, .012, 197.3)
+	yard.rotation.y = PI * .5
+	_block("concrete", Vector3(-9.5, -.040, 197.3), Vector3(14.6, .100, 3.92), true)
 	for z in [11.9, 31.0, 62.0, 83.0, 110.0, 151.0, 175.5, 194.0, 214.0]:
 		_tree(Vector3(-3.5, 0, z), _seed.randf_range(0.91, 1.17))
 	for z in [28.6, 53.7, 79.5, 107.0, 126.0, 152.0, 191.3, 217.0]:
@@ -600,7 +644,7 @@ func _stop(point: Vector3) -> void:
 	_sign("ОСТАНОВКА", point + Vector3(0.02, 2.145, 1.505), 0.0085, Color("#e8dfce"), 25)
 
 func _streetlamp(point: Vector3, direction := 1.0) -> void:
-	_beam(point, point + Vector3(0, 4.49, 0), 0.13, "steel")
+	_beam(point, point + Vector3(0, 4.49, 0), 0.13, "steel",false,true)
 	_beam(point + Vector3(0, 4.39, 0), point + Vector3(direction * 0.42, 4.73, 0), 0.081, "steel")
 	_beam(point + Vector3(direction * 0.42, 4.73, 0), point + Vector3(direction * 1.11, 4.77, 0), 0.076, "steel")
 	_block("tin", point + Vector3(direction * 1.19, 4.73, 0.0), Vector3(0.45, 0.16, 0.23))
@@ -622,8 +666,8 @@ func _streetlamp(point: Vector3, direction := 1.0) -> void:
 	add_child(pool)
 
 func _street_sign(point: Vector3, title: String) -> void:
-	_beam(point, point + Vector3(0, 2.59, 0), 0.065, "steel")
-	_block("apron", point + Vector3(0, 2.42, 0.04), Vector3(1.41, 0.29, 0.07))
+	_beam(point, point + Vector3(0, 2.59, 0), 0.065, "steel",false,true)
+	_block("apron", point + Vector3(0, 2.42, 0.04), Vector3(1.41, 0.29, 0.07),true)
 	_sign(title, point + Vector3(0, 2.425, 0.08), 0.0065, Color("#e6ddc1"), 19)
 
 
@@ -651,16 +695,14 @@ func _bench(point: Vector3, yaw: float, collide: bool) -> void:
 		_collider(point + Vector3(0, 0.48, 0), Vector3(1.81, 0.95, 0.56), spin)
 
 
-func _tree(point: Vector3, size: float, solid := true) -> void:
+func _tree(point: Vector3, size: float) -> void:
 	var yaw := _seed.randf_range(-PI, PI)
 	var bend := Vector3(0.23, 1.95, -0.16).rotated(Vector3.UP, yaw) * size
 	var fork := Vector3(0.39, 3.06, -0.24).rotated(Vector3.UP, yaw) * size
 	var peak := Vector3(0.01, 4.30, 0.02).rotated(Vector3.UP, yaw) * size
-	_beam(point + Vector3.DOWN * 0.08, point + bend, 0.29 * size, "trunk", true)
-	_beam(point + bend, point + fork, 0.21 * size, "trunk", true)
-	_beam(point + fork, point + peak, 0.12 * size, "trunk")
-	if solid:
-		_collider(point + Vector3(0, 1.5 * size, 0), Vector3(0.29, 3.11, 0.31) * size)
+	_beam(point + Vector3.DOWN * 0.08, point + bend, 0.29 * size, "trunk", true,true)
+	_beam(point + bend, point + fork, 0.21 * size, "trunk", true,true)
+	_beam(point + fork, point + peak, 0.12 * size, "trunk",false,true)
 	for index in 7:
 		var azimuth := yaw + TAU * index / 7.0 + _seed.randf_range(-0.25, 0.29)
 		var direction := Vector3(cos(azimuth), 0, sin(azimuth))
@@ -686,18 +728,24 @@ func _tuft(point: Vector3, size: float) -> void:
 
 
 func _distant_landscape() -> void:
+	# Glacial boulders sit on the verge outside the market and on the riverbank.
+	_boulder(Vector3(-19.9,-.115,72.4),.57,0)
+	_boulder(Vector3(-17.7,-.115,73.6),-.55,1)
+	for x: float in [-6.5,43.0]:
+		var setback := 3.7
+		_boulder(Vector3(x,RIVER.near_height(x,setback)-.13,RIVER.near_bank(x)+setback),x*.2,2)
 	# Trees frame the water rather than hiding the bank from the street.
 	for position in [Vector3(17.9, 0, -10.3), Vector3(39.2, 0, -10.4), Vector3(47.8, 0, -6.5), Vector3(-12.6, 0, -9.3)]:
 		var x: float = position.x
 		var depth: float = position.z - RIVER.near_bank(x)
 		position.y = RIVER.near_height(x, depth)
-		_tree(position, _seed.randf_range(0.9, 1.33), false)
+		_tree(position, _seed.randf_range(0.9, 1.33))
 	for side in [-1, 1]:
 		for index in 15:
 			var z := float(index) * 13.8 - 4.2
 			var x: float = side * _seed.randf_range(31.0, 48.0)
 			if index % 3 == 0:
-				_tree(Vector3(x, -0.12, z), _seed.randf_range(0.75, 1.26), false)
+				_tree(Vector3(x, -0.12, z), _seed.randf_range(0.75, 1.26))
 			else:
 				_mesh_stamp("crown", "leaf_c", Vector3(x, 0.55, z), Vector3(4.1, 1.43, 2.59), Basis(Vector3.UP, _seed.randf_range(-3.0, 3.0)))
 	for index in 99:
@@ -707,7 +755,7 @@ func _distant_landscape() -> void:
 		var z := RIVER.far_bank(x) - depth
 		var k := _seed.randf_range(0.71, 1.65)
 		var greens: String = ["leaf_c", "leaf_a", "leaf_c"][index % 3]
-		_beam(Vector3(x, y, z), Vector3(x - 0.31, y + 3.19 * k, z), 0.15 * k, "trunk")
+		_beam(Vector3(x, y, z), Vector3(x - 0.31, y + 3.19 * k, z), 0.15 * k, "trunk",false,true)
 		_mesh_stamp("crown", greens, Vector3(x, y + 3.15 * k, z), Vector3(2.6, 3.08, 2.90) * k, Basis(Vector3.UP, index * 0.68))
 		_mesh_stamp("crown", "leaf_a", Vector3(x + 0.88, y + 2.12 * k, z - 0.22), Vector3(2.2, 1.99, 2.01) * k, Basis(Vector3.UP, index * 0.41))
 	for index in 28:
@@ -717,6 +765,10 @@ func _distant_landscape() -> void:
 		_tuft(Vector3(x, y, RIVER.near_bank(x) + depth), _seed.randf_range(1.0, 1.75))
 	_dock(25.0)
 
+
+func _boulder(at: Vector3,yaw: float,variant: int) -> void:
+	_mesh_stamp("boulder","ridge",at,Solids.ROCK_SIZES[variant],Basis(Vector3.UP,yaw),true)
+	Solids.rock(_physics,at,yaw,variant)
 
 func _dock(x: float) -> void:
 	var bank := RIVER.near_bank(x)
@@ -729,16 +781,20 @@ func _dock(x: float) -> void:
 	for x_side in [-0.82, 0.82]:
 		_beam(Vector3(x + x_side, -0.12, bank - 3.48), Vector3(x + x_side, -0.12, bank + 0.76), 0.054, "wood")
 
-func _beam(start: Vector3, finish: Vector3, width: float, coat: String, shadow := false) -> void:
+func _beam(start: Vector3, finish: Vector3, width: float, coat: String, shadow := false, solid := false) -> void:
 	var axis := finish - start
 	var direction := axis.normalized()
 	var side := Vector3.FORWARD.cross(direction).normalized()
 	var basis := Basis(side, direction, side.cross(direction))
 	_mesh_stamp("cylinder", coat, start.lerp(finish, 0.5), Vector3(width, axis.length(), width), basis, shadow)
+	if solid:
+		Solids.segment(_physics,start,finish,width)
 
 
 func _sign(title: String, point: Vector3, scale_factor: float, tint: Color, font_size: int) -> Label3D:
 	var label := Label3D.new()
+	# At 720p a smaller glyph has no readable vertical pixel left past this distance.
+	label.visibility_range_end = maxf(30.0, scale_factor * font_size * 620.0)
 	label.position = point
 	label.font_size = font_size
 	label.pixel_size = scale_factor
@@ -766,6 +822,10 @@ func _collider(point: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
 
 func _mesh_stamp(primitive: String, coat: String, point: Vector3, size: Vector3, basis := Basis.IDENTITY, shadow := false) -> void:
 	var key := "%s|%s|%s" % [primitive, coat, str(shadow)]
+	# Nearby street trees keep their complete crown and shadows. Separate clumps let
+	# the renderer drop entire groves outside the camera instead of drawing a city-wide AABB.
+	if primitive == "crown" or coat == "trunk":
+		key += "|%d,%d" % [floori(point.x / 110.0), floori(point.z / 110.0)]
 	if not _shapes.has(key):
 		_shapes[key] = { "mesh": primitive, "coat": coat, "shadow": shadow, "poses": [] }
 	var poses: Array = _shapes[key]["poses"]
@@ -774,18 +834,14 @@ func _mesh_stamp(primitive: String, coat: String, point: Vector3, size: Vector3,
 
 func _flush_meshes() -> void:
 	for pack in _shapes.values():
-		var output := MultiMeshInstance3D.new()
-		var instances := MultiMesh.new()
-		instances.transform_format = MultiMesh.TRANSFORM_3D
-		instances.mesh = _mesh(pack["mesh"])
-		var poses: Array = pack["poses"]
-		instances.instance_count = poses.size()
-		for index in poses.size():
-			instances.set_instance_transform(index, poses[index])
-		output.multimesh = instances
-		output.material_override = _material(pack["coat"])
-		output.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if pack["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(output)
+		var origin_mesh := _mesh(pack.mesh)
+		var far_mesh: Mesh
+		if pack.mesh == "crown":
+			far_mesh = _mesh("distant_crown")
+		elif pack.coat == "trunk":
+			far_mesh = _plant_batches.simple_branch
+		var material := Solids.rock_material() if pack.mesh == "boulder" else _material(pack.coat)
+		_plant_batches.add(self, origin_mesh, far_mesh, pack.poses, [], material, pack.shadow)
 	_shapes.clear()
 
 
@@ -804,9 +860,14 @@ func _material(coat: String) -> Material:
 		return _materials[coat]
 	if WORN_MATERIALS.has(coat):
 		var paint := ShaderMaterial.new()
-		paint.shader = WORN_SURFACE
+		if coat == "grass":
+			paint.shader = preload("res://art/canon_sky/season_ground.gdshader")
+			paint.set_shader_parameter("soil", preload("res://art/canon_sky/road_verge.webp"))
+			paint.set_shader_parameter("painted_base", true)
+		else:
+			paint.shader = WORN_SURFACE
+			paint.set_shader_parameter("weathering", WORN_MATERIALS[coat])
 		paint.set_shader_parameter("paint", Color(PALETTE[coat]))
-		paint.set_shader_parameter("weathering", WORN_MATERIALS[coat])
 		_materials[coat] = paint
 	else:
 		var surface := StandardMaterial3D.new()
@@ -821,10 +882,14 @@ func _mesh(primitive: String) -> Mesh:
 		return _mesh_bank[primitive]
 	var mesh: Mesh
 	match primitive:
+		"boulder":
+			mesh = Solids.rock_mesh()
 		"box":
 			mesh = BoxMesh.new()
 		"crown":
-			mesh = _faceted_crown()
+			mesh = _faceted_crown(5, 10)
+		"distant_crown":
+			mesh = _faceted_crown(3, 6)
 		_:
 			var drum := CylinderMesh.new()
 			drum.height = 1.0
@@ -843,22 +908,20 @@ func _mesh(primitive: String) -> Mesh:
 	return mesh
 
 
-func _faceted_crown() -> ArrayMesh:
+func _faceted_crown(rings: int, segments: int) -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_smooth_group(-1)
-	const RINGS := 5
-	const SEGMENTS := 10
-	for ring in RINGS:
-		for segment in SEGMENTS:
-			var a := _crown_point(ring, segment, RINGS, SEGMENTS)
-			var b := _crown_point(ring, segment + 1, RINGS, SEGMENTS)
-			var c := _crown_point(ring + 1, segment, RINGS, SEGMENTS)
-			var d := _crown_point(ring + 1, segment + 1, RINGS, SEGMENTS)
+	for ring in rings:
+		for segment in segments:
+			var a := _crown_point(ring, segment, rings, segments)
+			var b := _crown_point(ring, segment + 1, rings, segments)
+			var c := _crown_point(ring + 1, segment, rings, segments)
+			var d := _crown_point(ring + 1, segment + 1, rings, segments)
 			if ring > 0:
 				for vertex in [a, c, b]:
 					surface.add_vertex(vertex)
-			if ring < RINGS - 1:
+			if ring < rings - 1:
 				for vertex in [b, c, d]:
 					surface.add_vertex(vertex)
 	surface.generate_normals()

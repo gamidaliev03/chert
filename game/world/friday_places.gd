@@ -3,7 +3,9 @@ extends Node3D
 const WORN := preload("res://world/worn_surface.gdshader")
 const POLNOCH := preload("res://art/canon_club/polnoch.tscn")
 
+const HospitalBuilding := preload("res://world/hospital_building.gd")
 const PLACES := {
+	"hospital": HospitalBuilding.PLACE,
 	"home": {
 		"origin": Vector3(-130, 0, -14880),
 		"door": Vector3(-8.15, 0, 207.45),
@@ -41,9 +43,17 @@ const PLACES := {
 			"booth": Vector3(0.14, 0, -4.91),
 		},
 	},
+	"custody": {
+		"origin": Vector3(-307, 0, -14881),
+		"door": Vector3(25.0, 0, 106.0),
+		"spawn": Vector3(0.0, 0.03, -2.20),
+		"exit": Vector3(0, 0, 3.05),
+		"points": {"gate": Vector3(0, 0, -0.95)},
+	},
 }
 
 const COLORS := {
+	"tile_white": "#cdd7c9", "tile_green":"#85a99c", "hospital_blue":"#3c6a77", "night_glass":"#384c57", "medical_seat":"#698e84",
 	"home_wall": "#ccd1b6", "home_base": "#9da181", "paper": "#e9d9bd",
 	"linen": "#bd8a72", "birch": "#b79168", "wood": "#805940", "walnut": "#684c40",
 	"enamel": "#b7b9ae", "steel": "#646963", "chrome": "#a8a9a1", "black": "#383b3b",
@@ -69,6 +79,7 @@ var _key_at_home: Node3D
 var _key_at_office: Node3D
 var _club_dance_lamps: Array[OmniLight3D] = []
 var _club_marker: Label3D
+var _custody_gate: AnimatableBody3D
 
 
 func _ready() -> void:
@@ -86,6 +97,9 @@ func _ready() -> void:
 	_flush()
 	_build_club()
 	_flush()
+	_build_custody()
+	_flush()
+	HospitalBuilding.build(self)
 
 
 func door(place: String) -> Vector3:
@@ -102,6 +116,10 @@ func exit(place: String) -> Vector3:
 
 func point(place: String, marker: String) -> Vector3:
 	return _point_in(place, PLACES[place]["points"][marker])
+
+
+func custody_released(released: bool) -> void:
+	_custody_gate.position.x = 1.7 if released else 0.0
 
 
 func place_at(at: Vector3) -> String:
@@ -294,6 +312,44 @@ func _build_office() -> void:
 	for z in [-2.52, 1.71, 3.90]:
 		_box("enamel", origin + Vector3(0, 3.31, z), Vector3(2.46, 0.13, 0.28))
 		_box("amber", origin + Vector3(0, 3.239, z), Vector3(2.34, 0.022, 0.24))
+
+
+func _build_custody() -> void:
+	var origin: Vector3 = PLACES.custody.origin
+	_room("custody", 7.40, 8.24, 2.80, "office_wall", "office_base", "concrete")
+	for side in [-1, 1]:
+		var x := float(side) * 2.18
+		_box("office_green", origin + Vector3(x, 1.36, -.50), Vector3(2.98, 2.72, .18), true)
+	_table(origin + Vector3(-2.19, 0, 1.70), Vector2(1.52, .65), .78, "desk")
+	_box("wood", origin + Vector3(2.47, .36, -2.39), Vector3(1.55, .19, 1.75), true)
+	_text("ДЕЖУРНАЯ ЧАСТЬ", origin + Vector3(0, 2.44, 3.987), .007, 31, "#b7b9ae")
+	_text("ОЖИДАНИЕ", origin + Vector3(0, 2.46, -3.989), .008, 31, "#596f68")
+	_lamp(origin + Vector3(-1.60, 2.57, -1.83), "#e7ecdb", 5.4, 1.36)
+	_lamp(origin + Vector3(1.51, 2.56, 1.99), "#ffdfb8", 5.6, 1.12)
+	_custody_gate = AnimatableBody3D.new()
+	_custody_gate.name = "CustodyGate"
+	_custody_gate.sync_to_physics = false
+	add_child(_custody_gate)
+	for i in 9:
+		var x := -.64 + float(i) * .16
+		_custody_bar(origin + Vector3(x, 1.30, -.50), Vector3(.038, 2.57, .036))
+	for y in [.24, 1.20, 2.35]:
+		_custody_bar(origin + Vector3(0, y, -.50), Vector3(1.32, .053, .074))
+	var shield := BoxShape3D.new()
+	shield.size = Vector3(1.39, 2.6, .105)
+	var shape := CollisionShape3D.new()
+	shape.shape = shield
+	shape.position = origin + Vector3(0, 1.30, -.50)
+	_custody_gate.add_child(shape)
+
+
+func _custody_bar(at: Vector3, size: Vector3) -> void:
+	var bar := MeshInstance3D.new()
+	bar.mesh = _cube
+	bar.material_override = _material("blue_steel")
+	bar.position = at
+	bar.scale = size
+	_custody_gate.add_child(bar)
 
 
 func _build_club() -> void:

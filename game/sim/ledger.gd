@@ -3,6 +3,7 @@ extends RefCounted
 const MINUTE_PER_DAY := 1440
 const RESTAURANT := "do_poluchki"
 const CREDIT := {
+	"tab": {"minimum": 1, "maximum": 15000, "term": 1440, "fee": 0},
 	"neighbor": {"minimum": 500, "maximum": 3000, "term": 2880, "fee": 0},
 	"business": {"minimum": 5000, "maximum": 15000, "term": 2160, "fee": 10},
 	"mfo": {"minimum": 2000, "maximum": 10000, "term": 1440, "fee": 0},
@@ -67,7 +68,10 @@ func issue(lender: String, borrower: String, kind: String, amount: int, minute: 
 		return ""
 	if kind == "bank" and guarantor.is_empty() and not _can_borrow_unsecured(borrower):
 		return ""
-	if not transfer(lender, borrower, amount, "contract_%s" % kind, kind == "bank"):
+	if kind == "tab":
+		if lender.is_empty() or borrower.is_empty() or lender == borrower or str(terms.get("site", "")) != lender:
+			return ""
+	elif not transfer(lender, borrower, amount, "contract_%s" % kind, kind == "bank"):
 		return ""
 	state.contract_serial += 1
 	var id := "contract-%d" % int(state.contract_serial)

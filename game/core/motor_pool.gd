@@ -1,0 +1,169 @@
+extends RefCounted
+
+const Car := preload("res://core/car.gd")
+const Ledger := preload("res://sim/ledger.gd")
+const HOURS := preload("res://sim/city_employment.gd")
+const STATION := Vector3(0,.035,152)
+const SALES_BAY := Vector3(-306,9.13,283)
+const PRICE := 36500
+const BRAKES := 2800
+const NAMES := {"sedan":"заёмная легковая", "ambulance":"служебная 03-12", "private":"синий «Спутник»"}
+var vehicles := {}
+
+func setup(game, original: Car) -> void:
+	vehicles.sedan = original
+	for id: String in ["ambulance","private"]:
+		var vehicle := Car.new()
+		vehicle.profile = "ambulance" if id == "ambulance" else "sedan"
+		game.add_child(vehicle)
+		vehicles[id] = vehicle
+		if id == "private":
+			vehicle.paint_private()
+	reset(game,false)
+
+func reset(game, campaign: bool) -> void:
+	game.car = vehicles.sedan
+	for id: String in vehicles:
+		var vehicle: Car = vehicles[id]
+		vehicle.set_condition(0,false)
+		vehicle.position = STATION if id == "ambulance" else (SALES_BAY if id == "private" else Car.START)
+		vehicle.rotation.y = PI if id == "ambulance" else 0.0
+		vehicle.reset_motion()
+		vehicle.visible = campaign or id == "sedan"
+		vehicle.collision_layer = Car.VEHICLE_LAYER if vehicle.visible else 0
+
+func active_id(game) -> String:
+	return str(vehicles.find_key(game.car))
+
+func snapshot(game) -> Dictionary:
+	var data := {"active":active_id(game)}
+	for id: String in vehicles:
+		if vehicles[id] != game.car:
+			data[id] = vehicles[id].save_state()
+	return data
+
+func restore(game, save: Dictionary) -> void:
+	var fleet: Dictionary = save.get("fleet",{})
+	reset(game,save.get("friday",{}).get("campaign_mode",false))
+	game.car = vehicles.get(fleet.get("active","sedan"),vehicles.sedan)
+	for id: String in vehicles:
+		var vehicle: Car = vehicles[id]
+		if vehicle != game.car:
+			vehicle.restore_state(fleet.get(id,{}))
+		var record := condition(game,id)
+		vehicle.set_condition(int(record.get("damage",0)),bool(record.get("brakes",false)))
+
+func condition(game,id: String) -> Dictionary:
+	if id == "sedan":
+		return game.dinner.state.get_or_add("vehicle_condition",{})
+	return game.dinner.state.get_or_add("fleet_repairs",{}).get_or_add(id,{})
+
+func nearest(game) -> Car:
+	var best := 2.75 * 2.75
+	var selected: Car
+	for id: String in vehicles:
+		var v: Car = vehicles[id]
+		if not v.visible:
+			continue
+		var d := v.position.distance_squared_to(game.player.position)
+		if d < best and preload("res://core/interaction_reach.gd").clear(game.get_world_3d(),game.player.position,v.position):
+			best = d
+			selected = v
+	return selected
+
+func enterable(game, vehicle: Car) -> bool:
+	if vehicle == null:
+		return false
+	if vehicle == vehicles.ambulance:
+		return game.friday.active and (game.friday.campaign.progress.employed or game.dinner.state.get("issued_van",false))
+	if vehicle == vehicles.private:
+		return game.dinner.state.get("owns_sputnik",false)
+	return game.friday.region == null or game.friday.region.can_use_car()
+
+func impact(game, speed: float) -> String:
+	var id := active_id(game)
+	var record := condition(game,id)
+	var old := clampi(int(record.get("damage",0)),0,100)
+	var damage := mini(100,old+roundi(speed*2.4))
+	record.damage = damage
+	var minute := int(game.friday.absolute_minute) if game.friday.active else int(game.minutes)
+	record.last_impact = minute
+	game.car.set_condition(damage,record.get("brakes",false))
+	var line := "Удар. Состояние кузова %d%%." % (100-damage)
+	if id == "ambulance" and damage > old:
+		var charge := (damage-old)*35
+		var contract := Ledger.new(game.dinner.state).issue("brod_dispatch","hero","tab",charge,minute,{"site":"brod_dispatch"})
+		if not contract.is_empty():
+			game.friday.phone.advance(minute)
+			line += " Диспетчерская выставила счёт на %d ₽." % charge
+	return line
+
+func _parked(game, stand: Vector3) -> String:
+	var nearest_id := ""
+	var best := 10.5 * 10.5
+	for id: String in vehicles:
+		var vehicle: Car = vehicles[id]
+		if id == "private" and not game.dinner.state.get("owns_sputnik",false):
+			continue
+		var d := vehicle.position.distance_squared_to(stand)
+		if vehicle.visible and d < best and absf(vehicle.speed)<.5:
+			nearest_id=id
+			best=d
+	return nearest_id
+
+func _at_counter(game) -> bool:
+	var world = game.friday.region
+	return world != null and not game.driving and world.employer_jobs.nearest()=="employer_brod" and HOURS.is_open("brod",int(game.friday.absolute_minute))
+
+func panel(game, note := "") -> void:
+	if not _at_counter(game):
+		return
+	var stand: Vector3 = game.friday.region.regions.site("employer_brod")
+	var id := _parked(game,stand)
+	var options := []
+	var body := "Останови машину у проходной, выйди и подойди к мастеру."
+	if not id.is_empty():
+		var record := condition(game,id)
+		var damage := int(record.get("damage",0))
+		body = "%s · кузов %d%%. %s" % [NAMES[id].capitalize(),100-damage,"Тормоза усилены." if record.get("brakes",false) else "Штатные тормоза."]
+		if damage>0:
+			options.append(["Выправить кузов · %d ₽" % (damage*28+180),service.bind(game,id,"repair")])
+		if not record.get("brakes",false) and id=="private":
+			options.append(["Установить колодки «Спуск» · %d ₽" % BRAKES,service.bind(game,id,"brakes")])
+	if not game.dinner.state.get("owns_sputnik",false):
+		options.append(["Купить синий «Спутник» · %d ₽" % PRICE,service.bind(game,"private","buy")])
+	options.append(["Вернуться во двор",game._close])
+	game._open("motor_shop","БРОДСКИЙ АВТОРЕМОНТ","У ворот мастера",body + ("\n"+note if not note.is_empty() else ""),options)
+
+func service(game,id: String,action: String) -> void:
+	if not _at_counter(game):
+		return
+	var record := condition(game,id)
+	var ledger := Ledger.new(game.dinner.state)
+	var cost := 0
+	match action:
+		"buy":
+			if game.dinner.state.get("owns_sputnik",false):
+				return
+			cost=PRICE
+		"repair","brakes":
+			if _parked(game,game.friday.region.regions.site("employer_brod"))!=id:
+				return
+			if action=="repair" and int(record.get("damage",0))>0:
+				cost=int(record.damage)*28+180
+			elif action=="brakes" and id=="private" and not record.get("brakes",false):
+				cost=BRAKES
+	if cost<=0:
+		return
+	if not ledger.transfer("hero","brod_garage",cost,"garage_"+action):
+		panel(game,"Мастер вернул терминал. На счёте не хватает денег.")
+		return
+	match action:
+		"buy": game.dinner.state.owns_sputnik=true
+		"repair": record.damage=0
+		"brakes": record.brakes=true
+	vehicles[id].set_condition(record.get("damage",0),record.get("brakes",false))
+	record.last_receipt={"service":action,"paid":cost,"minute":int(game.friday.absolute_minute)}
+	game.sound.effect("terminal")
+	game._save()
+	panel(game,"Ключи у тебя. Машина стоит справа от ворот." if action=="buy" else "Мастер отдал чек на %d ₽." % cost)

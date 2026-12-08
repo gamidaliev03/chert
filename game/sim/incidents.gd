@@ -7,7 +7,7 @@ const PLEDGE_HOLD_MINUTES := 60
 const EARRINGS_ID := "valentina_earrings"
 const EARRINGS_OWNER := "valentina"
 const PLEDGE_LOCATION := "station_bail"
-const KNOWN_FIELDS := ["site", "appearance", "identity"]
+const KNOWN_FIELDS := ["site", "appearance", "identity", "action"]
 
 var state: Dictionary
 var data: Dictionary
@@ -307,7 +307,9 @@ func _may_report(event: Dictionary, source: String, minute: int) -> bool:
 
 
 func _update_search(entry: Dictionary) -> void:
-	var details := {"site": [], "appearance": [], "identity": []}
+	var details := {}
+	for field in KNOWN_FIELDS:
+		details[field] = []
 	for statement in entry.statements.values():
 		for field in statement.description:
 			if statement.description[field] not in details[field]:

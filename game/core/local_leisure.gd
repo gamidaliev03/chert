@@ -8,6 +8,9 @@ var fishing := false
 var singing := false
 var song_time := 0.0
 var note_index := -1
+var casino_name := "ЗОЛОТАЯ РЫБКА"
+var casino_observe := Callable()
+var song_observe := Callable()
 
 
 func _init(running_game: Node) -> void:
@@ -15,7 +18,13 @@ func _init(running_game: Node) -> void:
 	rules = Leisure.new(game.dinner.state)
 
 
-func casino() -> void:
+func casino(title := "ЗОЛОТАЯ РЫБКА", observe := Callable()) -> void:
+	casino_name = title
+	casino_observe = observe
+	_casino_menu()
+
+
+func _casino_menu() -> void:
 	var terms := rules.casino_terms()
 	var body := "%d игровых фишек. Три одинаковых символа дают выигрыш. Шанс совпадения — %.0f%%." % [
 		terms.chips, terms.winning_chance * 100.0,
@@ -32,7 +41,7 @@ func casino() -> void:
 		["Обменять все фишки на рубли", _chips.bind(true)],
 		["Автомат", _machine], ["Покер с Тимуром", _poker], ["Отойти от кассы", game._close],
 	]
-	game._open("casino", "ЗОЛОТАЯ РЫБКА", "Касса", body, rows)
+	game._open("casino", casino_name, "Касса", body, rows)
 
 
 func _chips(cash_out: bool) -> void:
@@ -41,7 +50,7 @@ func _chips(cash_out: bool) -> void:
 	else:
 		rules.buy_chips(500)
 	game._save()
-	casino()
+	_casino_menu()
 
 
 func _machine() -> void:
@@ -52,8 +61,8 @@ func _machine() -> void:
 	var rows := []
 	for bet in terms.bets:
 		rows.append(["Прокрутить  ·  %d фишек" % bet, _bet.bind(int(bet))])
-	rows.append(["К кассе", casino])
-	game._open("casino_machine", "ЗОЛОТАЯ РЫБКА", "Автомат",
+	rows.append(["К кассе", _casino_menu])
+	game._open("casino_machine", casino_name, "Автомат",
 		"Чай ×6, рыба ×12, колокол ×18, звезда ×60. На руках %d фишек." % int(terms.chips), rows)
 
 
@@ -66,15 +75,17 @@ func _bet(bet: int) -> void:
 
 
 func _spin_reels() -> void:
-	game._open("casino_spin", "ЗОЛОТАЯ РЫБКА", "Чай  |  Рыба  |  Звезда", "Барабаны крутятся.", [])
+	game._open("casino_spin", casino_name, "Чай  |  Рыба  |  Звезда", "Барабаны крутятся.", [])
 	game.sound.effect("terminal")
 	await game.get_tree().create_timer(0.92).timeout
 	if not is_instance_valid(game):
 		return
 	var result := rules.show_spin()
+	if casino_observe.is_valid() and not result.is_empty():
+		casino_observe.call("slots", "Автомат принял %d фишек. Выплата %d." % [result.bet, result.payout])
 	game._save()
 	if game.panel == "casino_spin" and not result.is_empty():
-		casino()
+		_casino_menu()
 
 
 func _poker() -> void:
@@ -96,8 +107,8 @@ func _poker() -> void:
 			body += "\nВ прошлой раздаче тебе начислили %d фишек." % int(state.last.get("payout", 0))
 		for bet in state.bets:
 			rows.append(["Сесть за стол  ·  %d фишек" % bet, _poker_start.bind(int(bet))])
-		rows.append(["К кассе", casino])
-	game._open("poker", "ЗОЛОТАЯ РЫБКА", "Покер", body, rows)
+		rows.append(["К кассе", _casino_menu])
+	game._open("poker", casino_name, "Покер", body, rows)
 
 
 func _poker_start(bet: int) -> void:
@@ -117,7 +128,10 @@ func _enlist() -> void:
 func _poker_play(kind: String) -> void:
 	var result := rules.poker_play(kind)
 	if not result.is_empty():
-		game.hud.message("Раздача закончена. Получено %d фишек." % int(result.get("payout", 0)))
+		var line := "Раздача закончена. Получено %d фишек." % int(result.get("payout", 0))
+		game.hud.message(line)
+		if casino_observe.is_valid():
+			casino_observe.call(kind, line)
 	game._save()
 	_poker()
 
@@ -130,6 +144,7 @@ func camp() -> void:
 		break
 	rows.append(["Остаться у воды", _camp_sleep])
 	rows.append(["Умыться и почистить зубы", _camp_clean])
+	rows.append(["Налить из походного термоса", game.friday.drink_water.bind("Тёплая вода пахнет чаем.")])
 	rows.append(["Отойти от костра", game._close])
 	game._open("camp", "БЕРЕГ", "Речной лагерь", "Холодная вода у кромки. Возле палатки лежит пара сухих поленьев.", rows)
 
@@ -197,8 +212,9 @@ func _camp_clean() -> void:
 	game._save()
 
 
-func karaoke() -> void:
-	game._open("karaoke", "ПОЛНОЧЬ", "Караоке", "Подхватывай ноты клавишами 1–4. Подсказка меняется в ритм песни.", [
+func karaoke(title := "ПОЛНОЧЬ", observe := Callable()) -> void:
+	song_observe = observe
+	game._open("karaoke", title, "Караоке", "Подхватывай ноты клавишами 1–4. Подсказка меняется в ритм песни.", [
 		["На Садовой", _begin_song.bind("sadovaya")], ["У старого причала", _begin_song.bind("pier")],
 		["Спуститься со сцены", game._close],
 	])
@@ -221,7 +237,11 @@ func advance(delta: float) -> void:
 	if note.get("phase") == "finished" or song_time > 18.0:
 		var result := rules.finish_song(song_time)
 		singing = false
-		game.hud.message("Результат караоке: %d точных нот." % int(result.get("hits", 0)))
+		var line := "Результат караоке: %d точных нот." % int(result.get("hits", 0))
+		game.hud.message(line)
+		if song_observe.is_valid():
+			song_observe.call("song", line)
+			song_observe = Callable()
 		game._save()
 		return
 	var index := int(note.get("index", -1))

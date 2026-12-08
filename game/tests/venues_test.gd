@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Venues := preload("res://sim/venues.gd")
+const Rep := preload("res://sim/reputation.gd")
 
 const CATALOG := [
 	{"id": "club", "settlement": "brod", "name": "Полночь", "open": "18:00", "close": "04:00",
@@ -32,5 +33,16 @@ func _initialize() -> void:
 	parsed_schedule[1].days = [6.0]
 	assert(Venues.new({}, parsed_schedule).is_open("market", 1440 + 430))
 	assert(not Venues.new({}, parsed_schedule).is_open("market", 430))
+	var tab := trade.buy("market", "fish", int(trade.quote("market", "fish", 435).price), 435, true)
+	assert(not tab.is_empty())
+	var deferred := trade.collect(tab, 435)
+	assert(trade.ledger.balance("hero") == 500 - int(quote.price))
+	assert(trade.ledger.amount_due(deferred.contract, 436) == int(deferred.price))
+	assert(trade.buy("market", "fish", int(deferred.price), 436, true).is_empty())
+	var rep := Rep.new(state)
+	rep.register_site("brod", "market_test", "Рыбные ряды")
+	assert(rep.record("brod", "market_test", "nina", "unpaid_tab", deferred.contract))
+	assert(not rep.request_credit("brod", "market_test", "nina").allowed)
+	assert(rep.site_status("brod", "market_test") == "red" and rep.count() == 0)
 	print("Торговые смены и цены: полночь, закрытие, оплата и загрузка проверены.")
 	quit(0)

@@ -1,0 +1,273 @@
+{
+  "at_stop": false,
+  "car": [
+    8.0,
+    0.0,
+    13.0
+  ],
+  "car_heading": 3.14159274101257,
+  "check": false,
+  "comic_beat": 0.0,
+  "comic_started": false,
+  "comments": {},
+  "crouched": false,
+  "dinner": {
+    "agreed": false,
+    "campaign": {
+      "boarded": false,
+      "calls": [],
+      "caught": false,
+      "distrust": {},
+      "dock_paid": 0.0,
+      "employed": true,
+      "ending": "",
+      "intro": "passed",
+      "job": "ambulance_driver",
+      "job_decision": {},
+      "jobs": {
+        "completed": {},
+        "day": 0.0,
+        "job": "",
+        "streak": 0.0
+      },
+      "key": "hero",
+      "known": {
+        "sanya": true
+      },
+      "missed": 0.0,
+      "missions": {},
+      "region_count": 0.0,
+      "reputation": 0.0,
+      "resources": {},
+      "services": {}
+    },
+    "card": 97000.0,
+    "cash": 3000.0,
+    "contract_serial": 0.0,
+    "contracts": {},
+    "creditor": "",
+    "day": 1,
+    "debt": 0.0,
+    "events": [],
+    "first_week": {
+      "bag_deposit": 0.0,
+      "bag_revoked": false,
+      "creditor_addresses": {},
+      "creditor_contacts": {},
+      "earnings": 0.0,
+      "favor_done": false,
+      "favor_id": "",
+      "fed_since": 1380,
+      "food_minutes": 10080,
+      "food_sample": 1380,
+      "incident": "",
+      "items": {
+        "bag": {
+          "history": [],
+          "holder": "lekha",
+          "name": "Сумка Лёхи",
+          "owner": "lekha",
+          "place": "food_court",
+          "status": "available"
+        },
+        "groceries": {
+          "history": [],
+          "holder": "store",
+          "name": "Целая упаковка продуктов",
+          "owner": "store",
+          "place": "store",
+          "status": "available"
+        },
+        "jacket": {
+          "history": [],
+          "holder": "store",
+          "name": "Демисезонная куртка",
+          "owner": "store",
+          "place": "store",
+          "status": "available"
+        },
+        "magnet": {
+          "history": [],
+          "holder": "fairground",
+          "name": "Магнит с ярмарочной звездой",
+          "owner": "fairground",
+          "place": "fairground",
+          "status": "available"
+        },
+        "sweater": {
+          "history": [],
+          "holder": "store",
+          "name": "Свитер",
+          "owner": "store",
+          "place": "store",
+          "status": "available"
+        },
+        "tea": {
+          "history": [],
+          "holder": "store",
+          "name": "Запечатанный чай",
+          "owner": "store",
+          "place": "store",
+          "status": "available"
+        }
+      },
+      "keys_revoked": false,
+      "meeting": {},
+      "meeting_history": [],
+      "met": {},
+      "promised_shares": {},
+      "statements": [],
+      "summoned": {},
+      "trust": {},
+      "vehicle": ""
+    },
+    "follows_bus": false,
+    "gossip_contacts": {},
+    "inside": false,
+    "item": "",
+    "items": [],
+    "jacket": "sanya",
+    "jacket_day": 0.0,
+    "leisure": {
+      "cast": {},
+      "cast_serial": 0.0,
+      "chips": 0.0,
+      "fish": {},
+      "last_poker": {},
+      "last_spin": {},
+      "pending_spin": {},
+      "poker": {},
+      "poker_serial": 0.0,
+      "scores": {},
+      "seen_bluffs": 0.0,
+      "song": {},
+      "spin_serial": 0.0
+    },
+    "mayor": {
+      "active_seconds": 0.144516666666667,
+      "betrayed": false,
+      "breweries": {},
+      "deal": "",
+      "deal_accepted_at": 0.0,
+      "handed_over": [],
+      "honored_at": -1.0,
+      "monopoly": true,
+      "purchases": []
+    },
+    "meal": "none",
+    "memories": {
+      "lida": [],
+      "sanya": [],
+      "timur": []
+    },
+    "minute": 1380,
+    "outcome": "",
+    "payer": "hero",
+    "phone_calls": {
+      "contacts": {},
+      "debts": {},
+      "history": [],
+      "leads": {},
+      "minute": 1380,
+      "notices": [],
+      "queue": [],
+      "ringing": {},
+      "serial": 0.0
+    },
+    "population_seed": 2451.0,
+    "population_version": 1.0,
+    "region_events": [],
+    "region_memories": {},
+    "relations": {
+      "lida": {
+        "fear": 0.0,
+        "obligation": 0.0,
+        "resentment": 0.0,
+        "trust": 0.0
+      },
+      "sanya": {
+        "fear": 0.0,
+        "obligation": 0.0,
+        "resentment": 0.0,
+        "trust": 20.0
+      },
+      "timur": {
+        "fear": 0.0,
+        "obligation": 0.0,
+        "resentment": 0.0,
+        "trust": 6.0
+      }
+    },
+    "reputation": {
+      "circles": {},
+      "decisions": {},
+      "final": {},
+      "qualified": {},
+      "refusals": {},
+      "reports": []
+    },
+    "restaurant_cash": 0.0,
+    "routine": {
+      "alcohol": 0.0,
+      "clothes": 25.2,
+      "minute": 1380,
+      "mouth": 56.7,
+      "skin": 39.6,
+      "visit": {},
+      "visits": []
+    },
+    "sanya_at_bus": false,
+    "sanya_cash": 2400.0,
+    "seated": false,
+    "total": 0.0,
+    "transfers": [],
+    "transit": {
+      "crates": {},
+      "entitlements": {},
+      "journeys": [],
+      "riders": {},
+      "tickets": {}
+    },
+    "visits": 0.0,
+    "wallets": {
+      "bank": 500000.0,
+      "casino": 250000.0,
+      "club": 30000.0,
+      "delivery": 12000.0,
+      "dock": 20000.0,
+      "fish_market": 30000.0,
+      "jobs": 300000.0,
+      "kunis_distribution": 35000.0,
+      "lida": 3500.0,
+      "mfo": 40000.0,
+      "mikhailych": 3600.0,
+      "pawnshop": 12000.0,
+      "receiving": 9000.0,
+      "timur": 18000.0,
+      "valentina": 3000.0
+    },
+    "world_play": {
+      "events": [],
+      "promises": {},
+      "task": {},
+      "visited": {}
+    }
+  },
+  "driving": false,
+  "friday": {
+    "absolute_minute": 1380.0,
+    "campaign_mode": true,
+    "intro_shown": true,
+    "left_home": true,
+    "room": "home"
+  },
+  "headed_to_stop": false,
+  "heading": 0.0,
+  "hero": [
+    -130.0,
+    0.0199999995529652,
+    -14877.7998046875
+  ],
+  "minutes": 1380.0,
+  "seated": false
+}

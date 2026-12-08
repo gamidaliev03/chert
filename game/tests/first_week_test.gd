@@ -7,6 +7,7 @@ const Week = preload("res://sim/first_week.gd")
 var failures: int
 
 func _initialize() -> void:
+	_rita_savings()
 	_hunger()
 	_company_and_statements()
 	_meeting()
@@ -109,3 +110,16 @@ func _meeting() -> void:
 	week.campaign.advance(evening + 15)
 	_check(week.resolve_meeting("separated", "timur"), "Both witnesses remember intervention")
 	_check(week.creditor_plan(evening + 15).is_empty(), "Completed meeting doesn't restart immediately")
+
+
+func _rita_savings() -> void:
+	var week := _week()
+	var ledger := week.campaign.ledger
+	_check(ledger.balance("rita") == Week.RITA_SAVINGS, "Rita starts with her own savings")
+	ledger.state.wallets.erase("rita")
+	week.state.erase("rita_savings_recorded")
+	ledger.transfer("delivery", "rita", 400, "loading_share")
+	var restored := _load(week)
+	_check(restored.campaign.ledger.balance("rita") == 3000, "Legacy fair share is added to Rita's initial savings")
+	var debt := restored.campaign.ledger.issue("rita", "hero", "neighbor", 500, Campaign.FIRST_DEADLINE)
+	_check(not debt.is_empty() and _load(restored).campaign.ledger.balance("rita") == 2500, "Loan and migration survive reload without minting another balance")

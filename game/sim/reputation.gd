@@ -42,13 +42,22 @@ func _init(shared: Dictionary) -> void:
 	data.get_or_add("circles", {})
 	data.get_or_add("qualified", {})
 	data.get_or_add("final", {})
+	if not data.final.is_empty():
+		data.final.get_or_add("evaded_capture", _evaded_capture())
+	data.get_or_add("authored_sites", {})
 	for row in Population.ATLAS:
 		locations[row[0]] = {"name": row[1], "x": row[2], "z": row[3]}
 
 func sites_in(settlement: String) -> Array:
 	if not locations.has(settlement):
 		return []
-	return (NAMED_SITES.get(settlement, SHARED_SITES) + COMMON_PLACES).duplicate(true)
+	return (NAMED_SITES.get(settlement, SHARED_SITES) + COMMON_PLACES + data.authored_sites.get(settlement, {}).values()).duplicate(true)
+
+
+func register_site(settlement: String, id: String, title: String) -> void:
+	if locations.has(settlement) and not id.is_empty() and not title.is_empty():
+		var places: Dictionary = data.authored_sites.get_or_add(settlement, {})
+		places.get_or_add(id, [id, title, true])
 
 func record(settlement: String, site: String, observer: String, kind: String, incident: String,
 		source: String = "witness", origin: String = "", channel: String = "", cause: String = "") -> bool:
@@ -243,6 +252,10 @@ func _qualify(settlement: String, active_refusal: Dictionary = {}) -> void:
 	}
 	if last_settlement:
 		data.final = active_refusal.duplicate()
+		data.final.evaded_capture = _evaded_capture()
+
+func _evaded_capture() -> bool:
+	return not bool(state.get("incidents", {}).get("ever_detained", false)) and not bool(state.get("campaign", {}).get("caught", false))
 
 func _mayor_condition() -> bool:
 	return bool(state.get("mayor", {}).get("betrayed", false))

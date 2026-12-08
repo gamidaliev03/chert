@@ -1,14 +1,15 @@
 extends Node3D
 
+const LANDING := preload("res://world/river_landing.gd")
 const LAND := preload("res://world/river_terrain.gdshader")
 const WATER := preload("res://world/river_water.gdshader")
 const NEAR_DEPTH := [69.0, 42.0, 29.0, 20.0, 13.0, 8.0, 4.0, 1.0, 0.0, -2.0, -4.50]
-const FAR_DEPTH := [-4.5, -2.0, 0.0, 2.5, 5.0, 10.0, 18.0, 30.0, 44.0, 62.0, 84.0, 112.0, 147.0, 188.0, 236.0, 292.0, 352.0]
 const WATER_LEVEL := -0.42
 
 var _water_mat := ShaderMaterial.new()
 var _riverbank := StandardMaterial3D.new()
 var _hills := ShaderMaterial.new()
+var _landing := LANDING.new()
 
 
 func _ready() -> void:
@@ -22,11 +23,14 @@ func _ready() -> void:
 	# The ford rests on a bed collision beneath the actual water surface.
 	_collider(_water(-1.29))
 	_riverside_road()
+	add_child(_landing)
+	_landing.configure(near_bank, far_bank, near_height, far_height)
 
 
 func set_dusk(darkness: float) -> void:
 	_water_mat.set_shader_parameter("darkness", darkness)
 	_hills.set_shader_parameter("darkness", darkness)
+	_landing.set_dusk(darkness)
 
 
 static func near_bank(x: float) -> float:
@@ -60,8 +64,16 @@ static func near_height(x: float, depth: float) -> float:
 
 
 func _shore(far_side: bool) -> ArrayMesh:
-	var path: Array = FAR_DEPTH if far_side else NEAR_DEPTH
-	var columns := 76 if far_side else 80
+	var path: Array = NEAR_DEPTH
+	if far_side:
+		# Denser rows absorb the difference between the scenery and regional height grids.
+		path = [-4.5, -2.0, 0.0, 2.5]
+		for depth in range(5, 132, 4):
+			path.append(float(depth))
+		for depth in range(132, 260, 8):
+			path.append(float(depth))
+		path.append_array([266.0, 284.0, 302.0, 324.0, 352.0])
+	var columns := 112 if far_side else 80
 	var half_width := 381.0 if far_side else 145.0
 	var rows: Array[PackedVector3Array] = []
 	for depth_variant in path:
@@ -70,7 +82,7 @@ func _shore(far_side: bool) -> ArrayMesh:
 		for column in range(columns + 1):
 			var x := lerpf(-half_width, half_width, float(column) / columns)
 			if column != 0 and column != columns:
-				x += sin(column * 8.237 + depth * 1.17) * (2.1 if far_side else 0.75)
+				x += sin(column * 8.237 + depth * 1.17) * (0.88 if far_side else 0.75)
 			var z := far_bank(x) - depth if far_side else near_bank(x) + depth
 			var y := far_height(x, depth) if far_side else near_height(x, depth)
 			if depth < 0.0:
@@ -87,10 +99,23 @@ func _shore(far_side: bool) -> ArrayMesh:
 			var d := rows[row + 1][column + 1]
 			for vertex in [a, c, b, c, d, b]:
 				mesh.set_color(_strata(vertex, far_side))
+				if far_side:
+					mesh.set_uv(Vector2(_join_cover(vertex), 0.0))
 				mesh.add_vertex(vertex)
 	mesh.generate_normals()
 	mesh.index()
 	return mesh.commit()
+
+
+func _join_cover(vertex: Vector3) -> float:
+	# The regional height field is interpolated on its own grid. A visual-only overdraw
+	# softens that join on the slope. The rail crossing and the actual bank stay at survey height.
+	var depth := far_bank(vertex.x) - vertex.z
+	var blend_across := 1.0 - smoothstep(147.0, 226.0, absf(vertex.x))
+	var blend_behind := 1.0 - smoothstep(105.0, 152.0, depth)
+	var rail := 1.0 - smoothstep(3.6, 12.7, absf(vertex.x - 42.6))
+	rail *= 1.0 - smoothstep(28.0, 48.0, depth)
+	return smoothstep(8.0, 25.0, depth) * blend_across * blend_behind * (1.0 - rail)
 
 
 func _strata(vertex: Vector3, far_side: bool) -> Color:
@@ -103,7 +128,8 @@ func _strata(vertex: Vector3, far_side: bool) -> Color:
 	if far_side:
 		var height_fade := smoothstep(1.0, 54.0, vertex.y)
 		canopy = canopy.lerp(Color("#667476"), height_fade * 0.62)
-	return sand.lerp(canopy, smoothstep(0.0, 6.8, depth)).srgb_to_linear()
+	var tone := sand.lerp(canopy, smoothstep(0.0, 6.8, depth))
+	return tone.srgb_to_linear() if far_side else tone.darkened(0.12)
 
 
 func _water(level: float) -> ArrayMesh:
