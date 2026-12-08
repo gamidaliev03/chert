@@ -11,6 +11,7 @@ const MODELS := {
 	"mikhail": preload("res://characters/meshes/mikhail.glb"),
 }
 const HELD_MODELS := {
+	"kiosk_wrap": preload("res://props/kiosk_wrap.glb"),
 	"stage_popper": preload("res://props/stage_popper.glb"),
 	"stage_bar": preload("res://props/stage_bar.glb"),
 	"fishers_satchel": preload("res://props/lost_effects/fishers_satchel.glb"),
@@ -192,6 +193,9 @@ func hold(kind: String) -> void:
 			"fishers_satchel":
 				item.position = Vector3(0.045, -0.245, -0.015)
 				item.rotation.y = 1.2
+			"kiosk_wrap":
+				item.position = Vector3(0.008, -0.036, -0.012)
+				item.rotation = Vector3(0.2, 0.05, -0.25)
 			"yard_cat_can":
 				item.position = Vector3(0.009, -0.066, -0.030)
 			"receipt":

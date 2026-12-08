@@ -93,6 +93,7 @@ var records: Dictionary = {}
 var people: Dictionary = {}
 var homes: Dictionary = {}
 var state: Dictionary
+var medical_profiles := {}
 var seed: int
 
 func _init(shared: Dictionary, world_seed: int = 2451) -> void:
@@ -118,9 +119,11 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 			people[id].road_duty = true
 
 	for id: String in HospitalRoster.STAFF:
-		people[id].job = HospitalRoster.STAFF[id][0]
-		people[id].job_start = HospitalRoster.STAFF[id][1]
-		people[id].job_end = HospitalRoster.STAFF[id][2]
+		var current: Dictionary = people[id].duplicate()
+		current.job = HospitalRoster.STAFF[id][0]
+		current.job_start = HospitalRoster.STAFF[id][1]
+		current.job_end = HospitalRoster.STAFF[id][2]
+		medical_profiles[id] = current
 
 var venue_duties := {}
 
@@ -140,10 +143,14 @@ func running_venue(id: String, minute: int) -> String:
 	return ""
 
 
+func current_profile(id: String) -> Dictionary:
+	return medical_profiles.get(id, people.get(id, {}))
+
+
 func at(minute: int, person: String) -> Dictionary:
 	if not people.has(person):
 		return {}
-	var resident: Dictionary = people[person]
+	var resident := current_profile(person)
 	var duty := HospitalRoster.duty(minute, person)
 	if not duty.is_empty():
 		return {"settlement":"brod", "place":"hospital", "activity":duty, "purpose":resident.job if duty == "working" else "приём врача"}

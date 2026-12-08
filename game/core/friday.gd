@@ -1,6 +1,7 @@
 extends Node
 
 const Campaign := preload("res://sim/campaign.gd")
+const Hospital := preload("res://core/hospital.gd")
 const Places := preload("res://world/friday_places.gd")
 const Ledger := preload("res://sim/ledger.gd")
 const Routine := preload("res://sim/routine.gd")
@@ -12,6 +13,7 @@ const OpenWorld := preload("res://core/open_world.gd")
 const Regions := preload("res://world/regions.gd")
 
 const BUILDINGS := {
+	"hospital": "Районная больница",
 	"home": "Садовая, 12",
 	"office": "Подстанция скорой",
 	"club": "Полночь",
@@ -30,6 +32,7 @@ var phone: Phone
 var ringing := ""
 var ring_cd := 0.0
 var rooms: Places
+var hospital: Hospital
 var street_people: StreetLife
 const ConflictPlay := preload("res://core/conflict_play.gd")
 var conflict: ConflictPlay
@@ -49,6 +52,9 @@ func _init(owner: Node) -> void:
 
 func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 	game.traffic.reset(game)
+	if hospital != null:
+		hospital.dispose()
+		hospital = null
 	if is_instance_valid(street_people):
 		street_people.hide()
 		street_people.queue_free()
@@ -81,6 +87,7 @@ func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 	street_people.setup(game, self)
 	phone = Phone.new(game.dinner.state)
 	conflict = ConflictPlay.new(self)
+	hospital = Hospital.new(self)
 	ringing = ""
 	ring_cd = 0.0
 	if not is_instance_valid(rooms):
@@ -129,6 +136,7 @@ func advance(delta: float) -> void:
 			landscape.follow(game.player.position)
 		landscape.set_hour(game.minutes / 60.0)
 		street_people.advance(delta, landscape)
+	hospital.update()
 	conflict.update(delta)
 	if float(hygiene.body.hp) <= 0.0 and game.mode == "play" and (region == null or not region.in_transit()):
 		_admit()
@@ -298,6 +306,10 @@ func target(at: Vector3) -> String:
 	if room == "custody":
 		if not str(conflict.incidents.data.active).is_empty():
 			return "custody_gate" if game._flat_distance(at, rooms.point(room, "gate")) < 1.80 else ""
+	if room == "hospital":
+		var id := hospital.target(at)
+		if not id.is_empty():
+			return id
 	if game._flat_distance(at, rooms.exit(room)) < 1.15:
 		return "leave_room"
 	match room:
@@ -336,6 +348,8 @@ func marker() -> Dictionary:
 				return {"name": "Начальник", "at": cast.boss.position}
 			"club":
 				return {"name": "Оля", "at": cast.olya.position}
+			"hospital":
+				return {"name":"Регистратура", "at": rooms.point(room,"registration")} if int(hospital.state.current)==0 else {"name":"Дежурный", "at":rooms.point(room,"doctor")}
 			"custody":
 				return {"name": "Решётка", "at": rooms.point(room, "gate")}
 	if region != null and region.lost != null:
@@ -359,6 +373,8 @@ func marker() -> Dictionary:
 
 
 func prompt(id: String) -> String:
+	if Hospital.PROMPTS.has(id):
+		return Hospital.PROMPTS[id]
 	if id == "street_conflict" and conflict != null:
 		return conflict.prompt()
 	if id.begins_with(StreetLife.PREFIX) and street_people != null:
@@ -383,6 +399,9 @@ func interact(id: String) -> bool:
 		return street_people.talk(id)
 	if not active:
 		return false
+	if Hospital.PROMPTS.has(id) and room == "hospital":
+		hospital.interact(id)
+		return true
 	if id.begins_with("door_"):
 		_change_room(id.trim_prefix("door_"), true)
 		return true
@@ -446,6 +465,8 @@ func phone_rows() -> Array:
 			rows.insert(0,["Галерея Чёртофона",region.venues.sessions.gallery])
 	elif is_instance_valid(landscape):
 		rows.append(["Карта региона", _early_map])
+	if hospital != null and not hospital.state.visits.is_empty():
+		rows.append(["Больница · мои обращения", hospital.history])
 	var call := phone.active()
 	if not call.is_empty():
 		rows.insert(0, ["Входящий · %s" % _contact_name(str(call.creditor), str(call.name)), _incoming])
@@ -511,13 +532,11 @@ func _debts(page: int) -> void:
 
 func _debt(entry: Dictionary) -> void:
 	var active_search: Dictionary = entry.get("search", {})
-	var place := str(entry.get("place", ""))
+	var place := str(entry.get("meeting", entry.get("place", "")))
 	var lead: Dictionary = phone.state.leads.get(entry.creditor, {})
 	if place.is_empty():
 		place = str(lead.get("place", ""))
-	var where := str(BUILDINGS.get(place, "До получки" if place == "do_poluchki" else place))
-	if where.is_empty():
-		where = "Адрес не записан."
+	var where := _meeting_label(place)
 	if not active_search.is_empty():
 		where += "\nКредитор пытается тебя найти."
 	var rows := [["Назад к списку", _debts.bind(0)]]
@@ -533,6 +552,22 @@ func _debt(entry: Dictionary) -> void:
 	game._open("debt", "КОМУ ДОЛЖЕН", _contact_name(str(entry.creditor), str(entry.name)),
 		"%d ₽. Срок — %s.\n%s" % [int(entry.amount), _deadline(int(entry.due)), where], rows)
 
+
+func _meeting_label(place: String) -> String:
+	if BUILDINGS.has(place):
+		return str(BUILDINGS[place])
+	if place in ["do_poluchki", "brod_dispatch"]:
+		return "До получки" if place == "do_poluchki" else "Диспетчерская подстанции"
+	if OpenWorld.PLACES.has(place):
+		return str(OpenWorld.PLACES[place][0])
+	if OpenWorld.Taxi.STOPS.has(place):
+		return str(OpenWorld.Taxi.STOPS[place])
+	if region != null and region.venues.records.has(place):
+		return str(region.venues.records[place].name)
+	var home: Dictionary = population.homes.get(place, {})
+	if not home.is_empty() and not home.residents.is_empty():
+		return str(population.people[home.residents[0]].address)
+	return "Место встречи не записано."
 
 func _pay_debt(id: String, amount: int) -> void:
 	var payment := campaign.ledger.repay(id, "hero", amount, int(absolute_minute))
@@ -581,6 +616,18 @@ func _change_room(place: String, entering: bool) -> void:
 					int(encounter.debt_at_door), int(encounter.enforced),
 				])
 	else:
+		if place == "hospital":
+			hospital.close_visit()
+			if hospital.state.return_to_custody:
+				hospital.state.return_to_custody = false
+				if not str(conflict.incidents.data.active).is_empty():
+					room = "custody"
+					game.player.position = rooms.spawn(room)
+					rooms.custody_released(false)
+					game.reset_camera = true
+					game._close()
+					game._save()
+					return
 		room = ""
 		game.player.position = rooms.door(place) + Vector3(0, 0.02, 0.88)
 		if place == "custody":
@@ -641,25 +688,7 @@ func drink_water(line: String) -> void:
 
 
 func _admit() -> void:
-	hygiene.stabilize()
-	if campaign.progress.intro == "passed":
-		week.eat("sandwich")
-	game.driving = false
-	game.car.reset_motion()
-	game.player.seated = false
-	game.player.set_crouched(false)
-	game.player.show()
-	game.player.visual.show()
-	game.player.stop()
-	game.visit_was_inside = false
-	room = "office"
-	game.player.position = rooms.spawn(room)
-	game.player.heading = 0.0
-	game.reset_camera = true
-	game._open("medical_observation", "СОЛНЕЧНЫЙ БРОД", "Дежурная бригада",
-		"Очнулся на подстанции. Толя поставил рядом стакан и бутерброд. «Хотя бы кружку на расходы не записывай».",
-		[["Подняться", game._close]])
-	game._save()
+	hospital.emergency()
 
 
 func _clean(action: String) -> void:

@@ -18,6 +18,9 @@ const BROD_FOREST_EDGE := [
 	Vector2(-34, 341), Vector2(-16, 357), Vector2(-14, 307), Vector2(-7, 375),
 	Vector2(39, 318), Vector2(47, 337), Vector2(72, 319), Vector2(78, 353),
 	Vector2(91, 332), Vector2(121, 315), Vector2(103, 371), Vector2(73, 395),
+	# Two windbreaks between the east end of Sadovaya and the open pasture.
+	Vector2(63, 219), Vector2(69, 222), Vector2(72, 218), Vector2(77, 226),
+	Vector2(102, 238), Vector2(108, 233), Vector2(116, 239), Vector2(121, 243),
 ]
 const FIRST_ROUTE := ["brod_pasture", "brod_market", "brod_night"]
 const RAIL_FROM := "brod_rail_station"

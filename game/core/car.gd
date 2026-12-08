@@ -12,12 +12,14 @@ const PROFILES := {
 		"forward": 17.0, "reverse": 5.6, "accel": 5.7, "brake": 10.6, "coast": 2.5,
 		"wheelbase": 2.287, "track": 1.62, "wheel_radius": 0.289, "steer": 0.58,
 		"hull": Vector3(1.62, 1.03, 3.66), "hull_center": Vector3(0, 0.793, 0),
+		"bumper_clearance": 0.17,
 		"step": 0.23, "spring": 80.0, "damping": 13.0, "roll": 0.15,
 	},
 	"ambulance": {
 		"forward": 14.5, "reverse": 4.6, "accel": 4.2, "brake": 8.9, "coast": 2.2,
 		"wheelbase": 2.87, "track": 1.83, "wheel_radius": 0.326, "steer": 0.52,
 		"hull": Vector3(1.99, 1.61, 4.69), "hull_center": Vector3(0, 1.10, 0),
+		"bumper_clearance": 0.23,
 		"step": 0.28, "spring": 63.0, "damping": 11.0, "roll": 0.19,
 	},
 }
@@ -102,13 +104,23 @@ func set_profile(id: String) -> bool:
 		return false
 	profile = id
 	_spec = PROFILES[id]
-	if is_instance_valid(_hull):
-		var bounds := BoxShape3D.new()
-		bounds.size = _spec.hull
-		_hull.shape = bounds
-		_hull.position = _spec.hull_center
 	var half_track := float(_spec.track) * 0.5
 	var half_base := float(_spec.wheelbase) * 0.5
+	if is_instance_valid(_hull):
+		# The axles bound the flat underbody. The overhangs rise to the bumpers
+		# so the nose clears an uphill road beyond the front axle.
+		var half_hull: Vector3 = _spec.hull * 0.5
+		var bumper_y := -half_hull.y + float(_spec.bumper_clearance)
+		var points := PackedVector3Array()
+		for side in [-1.0, 1.0]:
+			for end in [-1.0, 1.0]:
+				points.append(Vector3(half_track * side, -half_hull.y, half_base * end))
+				points.append(Vector3(half_hull.x * side, bumper_y, half_hull.z * end))
+				points.append(Vector3(half_hull.x * side, half_hull.y, half_hull.z * end))
+		var bounds := ConvexPolygonShape3D.new()
+		bounds.points = points
+		_hull.shape = bounds
+		_hull.position = _spec.hull_center
 	_wheel_offsets = [
 		Vector3(-half_track, 0, -half_base), Vector3(half_track, 0, -half_base),
 		Vector3(-half_track, 0, half_base), Vector3(half_track, 0, half_base),
@@ -177,7 +189,12 @@ func restore_state(snapshot: Dictionary) -> void:
 		_model.rotation = _unpack(snapshot.get("body_tilt"), Vector3.ZERO)
 
 
-func safe_exit_point() -> Vector3:
+func passenger_seat() -> Transform3D:
+	var offset := Vector3(.43, .18, -.23) if profile == "sedan" else Vector3(.49, .48, -.93)
+	return global_transform * Transform3D(Basis.IDENTITY, offset)
+
+
+func safe_exit_point(passenger := false, occupied := Vector3.INF) -> Vector3:
 	if not is_inside_tree():
 		return Vector3.INF
 	var space := get_world_3d().direct_space_state
@@ -186,7 +203,8 @@ func safe_exit_point() -> Vector3:
 	clearance.height = 1.69
 	var right := global_basis.x.normalized()
 	var side_distance := (_spec.hull as Vector3).x * 0.5 + clearance.radius + 0.24
-	for side in [-1.0, 1.0]:
+	var sides := [1.0, -1.0] if passenger else [-1.0, 1.0]
+	for side in sides:
 		for near_door in [0.16, -0.43, 0.65]:
 			var next: Vector3 = global_position + right * side_distance * float(side) + global_basis.z * float(near_door)
 			var ray := PhysicsRayQueryParameters3D.create(next + Vector3.UP * 1.1, next - Vector3.UP * 1.3, WORLD_MASK)
@@ -194,6 +212,8 @@ func safe_exit_point() -> Vector3:
 			if floor.is_empty() or floor.normal.y < 0.61:
 				continue
 			var exit: Vector3 = floor.position + Vector3.UP * 0.055
+			if occupied.is_finite() and exit.distance_squared_to(occupied) < .49:
+				continue
 			var query := PhysicsShapeQueryParameters3D.new()
 			query.shape = clearance
 			query.transform = Transform3D(Basis.IDENTITY, exit + Vector3.UP * clearance.height * 0.5)

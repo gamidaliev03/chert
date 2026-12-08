@@ -133,10 +133,17 @@ func update(delta: float) -> void:
 		partner.set_meta("resident_id", PARTNER)
 	if stage != "travel":
 		return
+	if _passenger(delta):
+		return
 	if not previous.is_finite() or previous.distance_squared_to(at) > 1.20:
 		previous = at
-		if trail.size() < 96:
-			trail.append(at)
+		# Straight streets only need their ends. Keep every bend when the player outruns their companion.
+		if trail.size() >= 2:
+			var direction := trail[-2].direction_to(trail[-1])
+			var next := trail[-1].direction_to(at)
+			if direction.dot(next) > .9995:
+				trail.pop_back()
+		trail.append(at)
 	if trail.is_empty() or partner.position.distance_squared_to(at) < 1.85:
 		partner.call("pose", 0.0, false, delta)
 		return
@@ -157,6 +164,40 @@ func update(delta: float) -> void:
 			last_update = 0.0
 			job.state.partner_at = [movement.x, movement.y, movement.z]
 			job.state.partner_path = trail.map(func(point: Vector3) -> Array: return [point.x, point.y, point.z])
+
+
+func _passenger(delta: float) -> bool:
+	var id := str(job.state.get("passenger_car", ""))
+	if id.is_empty():
+		if not game.driving or absf(game.car.speed) > 1.2 or partner.global_position.distance_to(game.car.global_position) > 3.4:
+			return false
+		var entry: Vector3 = game.car.safe_exit_point(true)
+		if not entry.is_finite() or not Reach.clear(game.get_world_3d(), partner.global_position, entry):
+			return false
+		id = game.motor_pool.active_id(game)
+		job.state.passenger_car = id
+		trail.clear()
+		job.state.erase("partner_path")
+		game.hud.message("Лёха сел рядом.")
+		game._save()
+	var vehicle: Node3D = game.motor_pool.vehicles.get(id)
+	if not is_instance_valid(vehicle):
+		job.state.erase("passenger_car")
+		return false
+	partner.global_transform = vehicle.passenger_seat()
+	partner.call("pose", 0.0, true, delta)
+	if game.driving and game.car == vehicle:
+		return true
+	var exit: Vector3 = vehicle.safe_exit_point(true, game.player.global_position)
+	if not exit.is_finite():
+		return true
+	partner.global_position = exit
+	job.state.partner_at = [exit.x, exit.y, exit.z]
+	job.state.erase("passenger_car")
+	previous = Vector3.INF
+	trail.clear()
+	game._save()
+	return false
 
 
 func _hide_partner() -> void:

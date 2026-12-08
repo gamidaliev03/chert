@@ -52,6 +52,7 @@ const BROD_MAP := {
 	"brod_plaza": ["Круглая площадь", 2], "brod_pier": ["Причал", 2],
 	"bridge_north": ["Верхний мост", 2], "bridge_south": ["Мост у устья", 2],
 	"home": ["Садовая, 12", 2], "office": ["Подстанция", 2],
+	"hospital": ["Районная больница", 2],
 	"brod_station": ["Автостанция", 1], "brod_market": ["Рынок", 2],
 	"brod_rail_station": ["Электричка", 2], "food_court": ["Фудкорт ТЦ", 2],
 	"brod_night": ["Полночь", 1], "do_poluchki": ["До получки", 2],
@@ -212,15 +213,15 @@ func spot() -> String:
 	var retail := trade.spot()
 	if not retail.is_empty():
 		return retail
+	var at: Vector3 = game.player.position
+	if crew.nearby(at):
+		return "crew_job"
 	var employer := employer_jobs.nearest()
 	if not employer.is_empty():
 		return employer
 	var guest_action := _guest_action()
 	if not guest_action.is_empty():
 		return guest_action
-	var at: Vector3 = game.player.position
-	if crew.nearby(at):
-		return "crew_job"
 	var work_spot := regions.lipki_garden_spot(&"WorkSpot")
 	if at.distance_squared_to(work_spot) < 2.25 and Reach.clear(game.get_world_3d(), at, work_spot):
 		return "lipki_water_beds"
@@ -641,7 +642,7 @@ func _knock(home_id: String) -> void:
 	if str(person.id) == "sanya":
 		game.sound.speak("guest_sanya_hello")
 		greeting = "А, это ты. Слышно меня? Звонок опять заело."
-	var rows := [["Спросить, куда он собирается", _home_conversation.bind(person)], ["Отойти", game._close]]
+	var rows := [["Спросить о планах", _home_conversation.bind(person)], ["Отойти", game._close]]
 	var scene := Homes.find(regions, home_id)
 	if is_instance_valid(scene):
 		scene.call("knock")
@@ -974,7 +975,7 @@ func _address_point(address: String) -> Vector3:
 	match address:
 		"brod_dispatch":
 			return friday.rooms.door("office")
-		"home", "office", "club":
+		"home", "office", "club", "hospital":
 			return friday.rooms.door(address)
 		"do_poluchki":
 			return game.DOOR + Vector3(0, 0, 1.8)

@@ -16,6 +16,7 @@ func _exercise() -> void:
 	_obstacle(Vector3(0, 0.075, -13), Vector3(5, 0.15, 12))
 	_obstacle(Vector3(12.68, 0.8, -9), Vector3(0.42, 1.6, 0.50))
 	_obstacle(Vector3(81.7, 0.9, 67), Vector3(0.44, 1.8, 2.4))
+	_obstacle(Vector3(110, 2.8, 40), Vector3(10, 0.5, 34), Vector3(0.16, 0, 0.048))
 	car = Car.new()
 	scene.add_child(car)
 	await physics_frame
@@ -23,6 +24,7 @@ func _exercise() -> void:
 	_turn()
 	_reverse()
 	_curb()
+	_workshop_ramp()
 	_side_wall()
 	_friction()
 	_fixed_step()
@@ -81,6 +83,28 @@ func _side_wall() -> void:
 	])
 	_check(car.position.z > -7.10 and maximum > 5.0, "Volume detects an obstacle off the central forward ray")
 	_check(car.speed < 0.4, "Forward movement is physically blocked")
+
+func _workshop_ramp() -> void:
+	var at := Vector3(110, 0, 49)
+	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 7, at, 1)
+	var floor := scene.get_world_3d().direct_space_state.intersect_ray(ray)
+	_park(floor.position + Vector3.UP * 0.06)
+	car.set_profile("ambulance")
+	var impact := 0.0
+	var least_support := 4
+	var full_support := 0
+	for step in 155:
+		car.step_controls(Car.STEP, 1.0, 0.0)
+		impact = maxf(impact, car.collision_speed)
+		least_support = mini(least_support, car.grounded_wheels)
+		full_support += int(car.grounded_wheels == 4)
+	var travel := at.z - car.position.z
+	print("Workshop ramp: %.2f m forward, %.2f m/s on arrival, %d minimum contacts, four supports %d/155, %.2f m/s maximum impact" % [
+		travel, car.speed, least_support, full_support, impact,
+	])
+	_check(travel > 10.0 and car.speed > 8.0 and impact < 0.1, "Ambulance climbs the ramp without catching its bumper")
+	# The uphill front probe can lose the next patch when the front axle rises above its step limit.
+	_check(least_support >= 3 and full_support >= 60, "Banked ramp keeps the ambulance supported throughout acceleration")
 
 func _friction() -> void:
 	var dry := _brake_test(0.0, "sedan")
@@ -151,9 +175,10 @@ func _park(at: Vector3) -> void:
 	car.set_profile("sedan")
 	car.reset_motion()
 
-func _obstacle(at: Vector3, size: Vector3) -> void:
+func _obstacle(at: Vector3, size: Vector3, angles := Vector3.ZERO) -> void:
 	var body := StaticBody3D.new()
 	body.position = at
+	body.rotation = angles
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size

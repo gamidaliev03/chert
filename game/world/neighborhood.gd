@@ -4,6 +4,7 @@ const PlantBatches := preload("res://world/regional_prop_batches.gd")
 var _plant_batches := PlantBatches.new()
 
 const Solids := preload("res://world/prop_solids.gd")
+const STREET_BIRCH := preload("res://art/canon_grove/birch.tscn")
 const BILL := preload("res://props/check_folder.glb")
 
 const PALETTE := {
@@ -214,9 +215,9 @@ func _street() -> void:
 	yard.rotation.y = PI * .5
 	_block("concrete", Vector3(-9.5, -.040, 197.3), Vector3(14.6, .100, 3.92), true)
 	for z in [11.9, 31.0, 62.0, 83.0, 110.0, 151.0, 175.5, 194.0, 214.0]:
-		_tree(Vector3(-3.5, 0, z), _seed.randf_range(0.91, 1.17))
+		_street_birch(Vector3(-3.5, 0, z))
 	for z in [28.6, 53.7, 79.5, 107.0, 126.0, 152.0, 191.3, 217.0]:
-		_tree(Vector3(19.6, 0, z), _seed.randf_range(0.88, 1.2))
+		_street_birch(Vector3(19.6, 0, z))
 	for z in [8.8, 21.1, 48.0, 80.0, 112.0, 144.0, 176.0, 208.0]:
 		_streetlamp(Vector3(3.82, 0.0, z))
 	_streetlamp(Vector3(14.90, 0.0, 4.5), -1.0)
@@ -693,6 +694,14 @@ func _bench(point: Vector3, yaw: float, collide: bool) -> void:
 		_mesh_stamp("box", "steel", point + spin * Vector3(x, 0.60, -0.23), Vector3(0.052, 0.66, 0.049), spin)
 	if collide:
 		_collider(point + Vector3(0, 0.48, 0), Vector3(1.81, 0.95, 0.56), spin)
+
+
+func _street_birch(at: Vector3) -> void:
+	var tree := STREET_BIRCH.instantiate() as Node3D
+	tree.position = at
+	tree.rotation.y = fposmod(at.z * 1.71, TAU)
+	tree.scale = Vector3.ONE * (.62 + .08 * sin(at.z))
+	add_child(tree)
 
 
 func _tree(point: Vector3, size: float) -> void:

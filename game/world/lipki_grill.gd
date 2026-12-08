@@ -59,6 +59,13 @@ static func build(parent: Node3D, origin: Vector3, paint: Material, label: Calla
 	b.box(Vector3(2.16, 1.14, .75), Vector3(.016, .03, .25), 4, CREAM)
 	b.finish(root, paint)
 	_spit(root)
+	var tray := preload("res://props/kiosk_wrap.glb").instantiate() as Node3D
+	tray.name = "PreparedWrap"
+	root.add_child(tray)
+	tray.position = Vector3(-.80, 1.09, 1.47)
+	tray.rotation.z = PI * .5
+	tray.add_to_group("kiosk_prepared_wrap")
+	tray.visible = false
 
 
 static func _spit(root: Node3D) -> void:

@@ -6,7 +6,6 @@ const PLACE := {
 	"points": {"registration": Vector3(-3.23,0,1.55), "water": Vector3(4.98,0,2.65),
 		"doctor": Vector3(3.13,0,-3.29), "bed": Vector3(1.35,.03,-2.05), "bench": Vector3(-3.63,0,-2.63)}
 }
-const COLORS := {"tile_white":"#cdd7c9", "tile_green":"#85a99c", "hospital_blue":"#3c6a77","night_glass":"#384c57","medical_seat":"#698e84"}
 
 static func build(p) -> void:
 	var door: Vector3 = PLACE.door - Vector3(0,0,.69)
@@ -40,6 +39,7 @@ static func build(p) -> void:
 	var desk: Vector3 = o + Vector3(-3.49,0,.23)
 	p._box("hospital_blue",desk+Vector3(0,.54,0),Vector3(3.14,1.08,.81),true)
 	p._box("enamel",desk+Vector3(0,1.10,0),Vector3(3.24,.10,.91))
+	p._chair(desk+Vector3(-.15,0,-.71),PI,"medical_seat")
 	p._desk_monitor(desk+Vector3(-.53,1.15,-.05),-.13)
 	p._box("paper",desk+Vector3(.43,1.16,.18),Vector3(.39,.022,.27),false,.1)
 	p._box("hospital_blue",desk+Vector3(0,.71,.417),Vector3(2.50,.45,.02))

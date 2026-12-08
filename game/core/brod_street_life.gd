@@ -267,7 +267,7 @@ func _select(at: Vector3) -> void:
 			continue
 		if friday.region != null and friday.region.trade != null and id == friday.region.trade.clerk_id:
 			continue
-		var person: Dictionary = friday.population.people[id]
+		var person: Dictionary = friday.population.current_profile(id)
 		if str(person.settlement) == "brod":
 			# Each resident belongs to one district even while the player changes cells.
 			var subdistrict := absi(id.hash()) % 6
@@ -408,14 +408,14 @@ func prompt(key: String) -> String:
 	var id := key.trim_prefix(PREFIX)
 	if not actors.has(id):
 		return ""
-	return "E   ·   Поговорить: %s" % str(friday.population.people[id].name)
+	return "E   ·   Поговорить: %s" % str(friday.population.current_profile(id).name)
 
 
 func talk(key: String) -> bool:
 	if key != near():
 		return false
 	var id := key.trim_prefix(PREFIX)
-	var person: Dictionary = friday.population.people[id]
+	var person: Dictionary = friday.population.current_profile(id)
 	var trip: Dictionary = actors[id]
 	friday.campaign.ledger.state.wallets.get_or_add(id, int(person.wallet))
 	var memory: Dictionary = memories.get_or_add(
@@ -505,7 +505,7 @@ func _start_conflict(id: String) -> void:
 
 
 func _story(id: String) -> void:
-	var p: Dictionary = friday.population.people[id]
+	var p: Dictionary = friday.population.current_profile(id)
 	game._open(
 		"street_story",
 		str(p.address),
@@ -540,7 +540,7 @@ func _help(id: String, bus: bool, kin: String) -> void:
 	game._open(
 		"street_help",
 		"НА УЛИЦЕ",
-		friday.population.people[id].name,
+		friday.population.current_profile(id).name,
 		reply,
 		[["До встречи", game._close]]
 	)
@@ -566,14 +566,14 @@ func _repay(id: String, contract: String, amount: int) -> void:
 	game._open(
 		"street_credit",
 		"НА УЛИЦЕ",
-		friday.population.people[id].name,
+		friday.population.current_profile(id).name,
 		reply,
 		[["До встречи", game._close]]
 	)
 
 
 func _borrow(id: String) -> void:
-	var person: Dictionary = friday.population.people[id]
+	var person: Dictionary = friday.population.current_profile(id)
 	var now := int(friday.absolute_minute)
 	var relation: Dictionary = game.dinner.state.get("relations", {}).get(id, {})
 	var reply: String

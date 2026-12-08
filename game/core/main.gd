@@ -221,6 +221,8 @@ func _request_new(campaign_mode: bool) -> void:
 
 func _begin(campaign_mode := false) -> void:
 	dinner = Dinner.new()
+	if campaign_mode:
+		dinner.state.population_seed = randi_range(1, 2147483646)
 	player.position = HOME
 	player.stop()
 	player.heading = 0.0
@@ -900,6 +902,8 @@ func _enter_car() -> void:
 	reset_camera = true
 	sound.effect("door")
 	hud.message("W — газ   ·   S — тормоз, затем назад   ·   F — выйти")
+	if friday.region != null:
+		friday.region.crew.update(0.0)
 	_save()
 
 
@@ -913,6 +917,8 @@ func _leave_car() -> void:
 		return
 	driving = false
 	player.position = safe
+	if friday.region != null:
+		friday.region.crew.update(0.0)
 	player.heading = car.rotation.y
 	player.show()
 	player.stop()
@@ -1279,6 +1285,7 @@ func _publish_qa() -> void:
 		"region": friday.region != null,
 		"riding": friday.region != null and friday.region.in_transit(),
 		"transport_phase": friday.region.transport.displayed_phase if friday.region != null and friday.region.transport != null else "",
+		"crew_passenger": friday.region.crew.job.state.get("passenger_car", "") if friday.region != null else "",
 		"crew_stage": friday.region.crew.job.stage if friday.region != null else "",
 		"crew_task": friday.region.state.task if friday.region != null else {},
 		"crew_partner": friday.region.crew.job.state.get("partner_at", []) if friday.region != null else [],

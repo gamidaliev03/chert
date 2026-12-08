@@ -56,7 +56,7 @@ func invite(minute: int) -> bool:
 	if stage != "new" or not _valid_time(minute):
 		return false
 	state.stage = "invited"
-	_record("crew_invitation", FOLLOWUP, minute, [PARTNER, "hero"])
+	_record("crew_invitation", "food_court", minute, [PARTNER, "hero"])
 	return true
 
 

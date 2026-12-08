@@ -64,6 +64,9 @@ func step() -> void:
 		return
 	var wanted := {}
 	var s := sim.state
+	var prepared := trade.game.get_tree().get_first_node_in_group("kiosk_prepared_wrap") as Node3D
+	if is_instance_valid(prepared):
+		prepared.visible = bool(s.get("wrapped", false))
 	if not s.owned and _open(now):
 		wanted[s.seller] = {"role": "cook", "at": Art.COOK}
 	if Business.worker_at(s, now):
@@ -109,7 +112,7 @@ func step() -> void:
 			actor.call(
 				"hold",
 				(
-					"parcel"
+					"kiosk_wrap"
 					if target.role == "guest" and held[2]
 					else ("receipt" if target.role == "cook" else "")
 				)
