@@ -14,6 +14,12 @@ static func at(person: Dictionary, minute: float) -> Dictionary:
 	var seed_value: int = absi(id.hash())
 	var day := floori(minute / 1440.0)
 	var clock := fposmod(minute, 1440.0)
+	if person.get("patrol", false) and clock >= int(person.job_start) and clock < int(person.job_end):
+		var patrol_clock := clock - float(person.job_start)
+		var lap := floori(patrol_clock / 30.0)
+		var phase := fposmod(patrol_clock, 30.0)
+		return {"kind":"patrol", "lane":seed_value % 8, "reverse":lap % 2 == 1,
+			"progress":minf(1.0, phase / 25.0), "rate":1.0 / 25.0 if phase < 25.0 else 0.0, "walking":phase < 25.0}
 	var weekend := posmod(day + 4, 7) in [5, 6]
 	var period := 154 + seed_value % 31
 	var duration := 58 + seed_value % 33

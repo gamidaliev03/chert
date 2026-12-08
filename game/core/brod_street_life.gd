@@ -103,6 +103,8 @@ func advance(delta: float, landscape) -> void:
 		var distance := fraction * length
 		var at := path.sample_baked(distance)
 		var actor: Node3D = item.actor
+		if preload("res://core/street_attention.gd").pauses(actor, game.player, str(id), now, item.kind == "patrol", delta):
+			continue
 		var previous := actor.position
 		actor.call("step_on_foot", at, WALK_SPEED * delta)
 		var actual := actor.position - previous
@@ -375,7 +377,9 @@ func _select(at: Vector3) -> void:
 			# Each resident belongs to one district even while the player changes cells.
 			var subdistrict := absi(id.hash()) % 6
 			var assigned: String = ["brod_artel", "brod_foundry", "brod_old_courts", "brod", "brod", "brod"][subdistrict]
-			if person.has("employer"):
+			if person.get("patrol", false):
+				assigned = "brod"
+			elif person.has("employer"):
 				assigned = "brod_foundry"
 			if assigned != area:
 				continue
@@ -418,7 +422,7 @@ func _select(at: Vector3) -> void:
 			"reverse": trip.reverse,
 			"sampled": now,
 			"rate": factor * float(trip.rate),
-			"rank": distance - (36.0 if actors.has(id) else 0.0) - (150.0 if commute else 0.0) - (165.0 if in_frame else 0.0),
+			"rank": distance - (180.0 if trip.kind == "patrol" else 0.0) - (36.0 if actors.has(id) else 0.0) - (150.0 if commute else 0.0) - (165.0 if in_frame else 0.0),
 			"kind": trip.kind,
 			"flow": lane.flow,
 			"destination": lane.origin if trip.reverse else lane.destination
@@ -550,16 +554,27 @@ func create_resident(person: Dictionary) -> Node3D:
 	body.add_to_group("conflict_residents")
 	body.setup(models[seed_value % models.size()])
 	body.scale = Vector3.ONE * (.93 + float(seed_value % 14) * .01)
+	var officer: bool = friday.population.current_profile(id).get("patrol", false)
 	var chest := body.find_children("Mesh_Chest*", "MeshInstance3D", true, false)
 	if not chest.is_empty():
 		var mat: Material = chest[0].get_active_material(0)
 		if mat is StandardMaterial3D:
 			var coat: StandardMaterial3D = mat.duplicate()
-			coat.albedo_color *= TINTS[(seed_value / 7) % TINTS.size()]
+			coat.albedo_color = Color("#293852") if officer else coat.albedo_color * TINTS[(seed_value / 7) % TINTS.size()]
 			for part in ["Mesh_Chest*", "Mesh_Shoulder*"]:
 				for mesh in body.find_children(part, "MeshInstance3D", true, false):
 					mesh.set_surface_override_material(0, coat)
-	if seed_value % 3 == 0:
+	if officer:
+		var patch := Label3D.new()
+		patch.text = "ПОЛИЦИЯ"
+		patch.font_size = 30
+		patch.pixel_size = .00165
+		patch.outline_size = 5
+		patch.modulate = Color("#dce3d6")
+		body.add_child(patch)
+		patch.position = Vector3(0, 1.40, .181)
+		body.hold("phone")
+	elif seed_value % 3 == 0:
 		body.hold("receipt")
 	elif seed_value % 3 == 1:
 		body.hold("phone")
@@ -614,6 +629,8 @@ func talk(key: String) -> bool:
 	var work := str(person.job)
 	var line := ""
 	match str(trip.kind):
+		"patrol":
+			line = "Я на обходе. Дойду до %s, сверюсь с дежурной частью и пойду обратно." % trip.destination
 		"to_work":
 			line = "Тороплюсь на смену. Моё место работы — %s." % work
 		"off_shift":

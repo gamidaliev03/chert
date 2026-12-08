@@ -119,6 +119,17 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 			people[id].job_end = RoadDuties.RUNS[id].shift[1]
 			people[id].road_duty = true
 
+	for district: Dictionary in records.values():
+		var serials := [180, 181] if district.city else [46]
+		for serial: int in serials:
+			var patrol_id := "%s.%03d" % [district.id, serial]
+			var local: Dictionary = people[patrol_id].duplicate()
+			local.patrol = true
+			local.job = "уличный патруль" if district.city else "участковый"
+			local.job_start = 420 if serial != 181 else 900
+			local.job_end = 900 if serial != 181 else 1380
+			patrol_profiles[patrol_id] = local
+
 	for id: String in HospitalRoster.STAFF:
 		var current: Dictionary = people[id].duplicate()
 		current.job = HospitalRoster.STAFF[id][0]
@@ -127,6 +138,7 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 		medical_profiles[id] = current
 
 var venue_duties := {}
+var patrol_profiles := {}
 
 
 func assign_venue_host(id: String, venue: String, host_name: String, role: String, calendar: RefCounted) -> void:
@@ -145,7 +157,7 @@ func running_venue(id: String, minute: int) -> String:
 
 
 func current_profile(id: String) -> Dictionary:
-	return medical_profiles.get(id, people.get(id, {}))
+	return medical_profiles.get(id, patrol_profiles.get(id, people.get(id, {})))
 
 
 func at(minute: int, person: String) -> Dictionary:
