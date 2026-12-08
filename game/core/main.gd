@@ -1,0 +1,947 @@
+extends Node3D
+
+const Dinner := preload("res://sim/dinner.gd")
+const Reputation := preload("res://sim/reputation.gd")
+const Ledger := preload("res://sim/ledger.gd")
+const Walker := preload("res://core/walker.gd")
+const Car := preload("res://core/car.gd")
+const Slot := preload("res://core/slot.gd")
+const Hud := preload("res://ui/hud.gd")
+const AUDIO := preload("res://audio/sound.gd")
+const Dressing := preload("res://world/dressing.gd")
+
+const HOME := Vector3(0, 0.04, 205)
+const DOOR := Vector3(0, 0, 6)
+const SEAT := Vector3(2.30, 0, -1.60)
+const AISLE := Vector3(1.17, 0.02, -1.61)
+const SANYA_SEAT := Vector3(4, 0, -1.60)
+const TIMUR_SEAT := Vector3(3.10, 0, -3.40)
+const LIDA := Vector3(-4.50, 0, -1.80)
+const BUS_STOP := Vector3(1.33, 0, 35)
+const CALL_OUT := "Лид, десерт тоже на меня!"
+const JACKET_OFFER := "Подержи, я на секунду."
+
+var dinner := Dinner.new()
+var slot := Slot.new()
+var hud := Hud.new()
+var sound := AUDIO.new()
+var dressing := Dressing.new()
+var raining := false
+var world: Node3D
+var player := Walker.new()
+var car := Car.new()
+var camera := Camera3D.new()
+var people: Dictionary = {}
+var mode := "title"
+var panel := ""
+var context := ""
+var inspection := ""
+var minutes := 17.0 * 60.0 + 40.0
+var quiet := true
+var muted := false
+var driving := false
+var visit_was_inside := false
+var saved := {}
+var check_in_hand := false
+var show_check := 0.0
+var next_light_update := -1
+var serving := 0.0
+var comic_beat := 0.0
+var comic_started := false
+var sanya_path := PackedVector3Array()
+var sanya_at_stop := false
+var comments: Dictionary = {}
+var reset_camera := true
+var refresh_tick := 0.0
+var save_tick := 0.0
+var qa := false
+
+
+func _ready() -> void:
+	_add_inputs()
+	_set_fps()
+	get_viewport().size_changed.connect(_set_fps)
+	world = load("res://world/neighborhood.gd").new()
+	add_child(world)
+	add_child(dressing)
+	add_child(player)
+	player.position = HOME
+	player.visual = _actor("hero", player, Vector3.ZERO, 0)
+	people.sanya = _actor("sanya", self, SANYA_SEAT, PI * 0.5)
+	people.timur = _actor("timur", self, TIMUR_SEAT, PI)
+	people.lida = _actor("lida", self, LIDA, -0.57)
+	people.sanya.call("pose", 0.0, true, 0.0)
+	people.timur.call("pose", 0.0, true, 0.0)
+	add_child(car)
+	camera.fov = 63.0
+	camera.near = 0.10
+	camera.far = 460.0
+	add_child(camera)
+	camera.make_current()
+	add_child(hud)
+	add_child(sound)
+	if OS.has_feature("web"):
+		qa = bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('qa')"))
+		JavaScriptBridge.eval("window.chertReady?.()")
+	_show_title()
+
+
+func _physics_process(delta: float) -> void:
+	if mode != "play":
+		return
+	if driving:
+		car.drive(delta)
+		player.position = car.position
+		player.stop()
+	elif player.seated:
+		player.visual.call("pose", 0.0, true, delta)
+	else:
+		player.walk(delta)
+		if player.position.y < -12:
+			player.position = HOME
+			player.stop()
+	_advance_cast(delta)
+	if not driving and not player.seated:
+		_door_crossing()
+	_refresh_context()
+
+
+func _process(delta: float) -> void:
+	if mode == "play":
+		_advance_time(delta)
+		_advance_scene(delta)
+		_follow_camera(delta)
+		_update_marker()
+		save_tick += delta
+		if save_tick >= 12.0:
+			_save()
+	_refresh_readout(delta)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if mode == "title":
+			return
+		if mode == "modal":
+			if panel == "help_title":
+				_show_title()
+			elif panel != "jacket":
+				_close()
+		else:
+			_pause()
+		get_viewport().set_input_as_handled()
+	elif mode == "play" and event.is_action_pressed("radio") and driving:
+		hud.message("Радио Брод 91,4 FM" if sound.toggle_radio() else "Радио выключено")
+	elif mode == "play" and event.is_action_pressed("phone"):
+		_phone()
+	elif mode == "play" and event.is_action_pressed("act"):
+		_act()
+	elif mode == "play" and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		player.aim(event.relative)
+
+
+func _show_title() -> void:
+	sound.ambience(false)
+	dressing.weather(Vector3.ZERO, false)
+	mode = "title"
+	world.call("set_hour", 17.50)
+	camera.position = Vector3(9.1, 2.36, 18.8)
+	camera.look_at(Vector3(-0.7, 1.85, 3.6))
+	saved = slot.load_latest()
+	hud.title(not saved.is_empty(), {
+		"resume": _resume, "new_game": _request_new, "help": func(): _help(true),
+	}, slot.error)
+	_publish_qa()
+
+
+func _request_new() -> void:
+	if saved.is_empty():
+		_begin()
+		return
+	_open("replace", "СОХРАНЕНИЕ", "Начать заново?", "Новая партия займёт место текущей.", [
+		["Новая игра", _begin], ["К главному меню", _show_title],
+	])
+
+
+func _begin() -> void:
+	dinner = Dinner.new()
+	player.position = HOME
+	player.stop()
+	player.heading = 0.0
+	player.pitch = -0.20
+	player.visual.rotation.y = 0.0
+	player.seated = false
+	player.show()
+	driving = false
+	car.position = Car.START
+	car.face_destination()
+	people.sanya.position = SANYA_SEAT
+	people.sanya.rotation.y = PI * 0.5
+	people.sanya.call("pose", 0.0, true, 0.0)
+	visit_was_inside = false
+	check_in_hand = false
+	show_check = 0.0
+	serving = 0.0
+	comic_beat = 0.0
+	comic_started = false
+	sanya_path.clear()
+	sanya_at_stop = false
+	comments.clear()
+	minutes = 1060.0
+	reset_camera = true
+	hud.message("Санёк ждёт в «До получки». Иди прямо по тротуару.")
+	_close()
+	_update_props()
+	_save()
+
+
+func _resume() -> void:
+	if saved.is_empty():
+		return
+	dinner = Dinner.new()
+	dinner.state.merge(saved.dinner, true)
+	player.position = _vector(saved.get("hero", [HOME.x, HOME.y, HOME.z]))
+	player.heading = float(saved.get("heading", 0.0))
+	player.pitch = -0.20
+	player.visual.rotation.y = player.heading
+	player.stop()
+	car.position = _vector(saved.get("car", [Car.START.x, Car.START.y, Car.START.z]))
+	car.face_destination()
+	driving = bool(saved.get("driving", false))
+	player.visible = not driving
+	player.seated = bool(saved.get("seated", false))
+	visit_was_inside = bool(dinner.state.inside)
+	minutes = float(saved.get("minutes", 1060.0))
+	check_in_hand = bool(saved.get("check", false))
+	comic_started = bool(saved.get("comic_started", false))
+	comic_beat = float(saved.get("comic_beat", 0.0))
+	serving = 1.0 if dinner.state.meal == "ordered" else 0.0
+	comments = saved.get("comments", {})
+	sanya_at_stop = bool(saved.get("at_stop", false)) and int(dinner.state.day) == 1
+	sanya_path.clear()
+	people.sanya.position = BUS_STOP if sanya_at_stop else SANYA_SEAT
+	people.sanya.rotation.y = 0.0 if sanya_at_stop else PI * 0.5
+	people.sanya.call("pose", 0.0, not sanya_at_stop, 0.0)
+	if bool(saved.get("headed_to_stop", false)) and not sanya_at_stop and int(dinner.state.day) == 1:
+		_walk_sanya_out()
+	_update_props()
+	reset_camera = true
+	_close()
+
+
+func _vector(data: Array) -> Vector3:
+	if data.size() != 3:
+		return HOME
+	return Vector3(float(data[0]), float(data[1]), float(data[2]))
+
+
+func _save() -> void:
+	save_tick = 0.0
+	saved = {
+		"dinner": dinner.state, "hero": [player.position.x, player.position.y, player.position.z],
+		"car": [car.position.x, car.position.y, car.position.z], "heading": player.heading,
+		"seated": player.seated, "driving": driving, "minutes": minutes, "check": check_in_hand,
+		"comic_started": comic_started, "comic_beat": comic_beat, "at_stop": sanya_at_stop,
+		"headed_to_stop": not sanya_path.is_empty(), "comments": comments,
+	}
+	if not slot.write(saved):
+		hud.message(slot.error)
+	_publish_qa()
+
+
+func _actor(id: String, parent: Node3D, at: Vector3, yaw: float) -> Node3D:
+	var actor: Node3D = load("res://characters/actor.gd").new()
+	parent.add_child(actor)
+	actor.position = at
+	actor.rotation.y = yaw
+	actor.call("setup", id)
+	return actor
+
+
+func _advance_time(delta: float) -> void:
+	minutes = minf(minutes + delta * 1.6, 1439.0)
+	dinner.state.minute = int(minutes)
+	if int(minutes) != next_light_update:
+		next_light_update = int(minutes)
+		world.call("set_hour", minutes / 60.0)
+		raining = int(dinner.state.day) == 1 and minutes >= 1200.0 and minutes < 1296.0
+	dressing.weather(player.position, raining and not visit_was_inside)
+
+
+func _follow_camera(delta: float) -> void:
+	var aim := player.position + Vector3(0, 1.34, 0)
+	var yaw := player.heading
+	var pitch := player.pitch
+	var length := 4.25
+	var shoulder := 0.52
+	if driving:
+		aim = car.position + Vector3(0, 0.88, 0)
+		yaw = PI if car.sign_z > 0 else 0.0
+		pitch = -0.29
+		length = 4.6
+		shoulder = 0.0
+	elif player.seated:
+		aim = SEAT + Vector3(0.58, 0.97, -0.20)
+		yaw = -0.18
+		pitch = -0.23
+		length = 2.66
+		shoulder = 0.1
+	elif visit_was_inside:
+		length = 2.5
+	var offset := Vector3(shoulder, -sin(pitch) * length, cos(pitch) * length).rotated(Vector3.UP, yaw)
+	var ideal := aim + offset
+	var end := _camera_end(aim, ideal)
+	if reset_camera or camera.position.distance_to(end) > 9.0:
+		camera.position = end
+		reset_camera = false
+	else:
+		var blend := camera.position.lerp(end, 1.0 - exp(-delta * 14.0))
+		camera.position = _camera_end(aim, blend)
+	if aim.distance_squared_to(camera.position) > 0.001:
+		camera.look_at(aim)
+
+
+func _camera_end(aim: Vector3, end: Vector3) -> Vector3:
+	var query := PhysicsRayQueryParameters3D.create(aim, end, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		var point: Vector3 = hit.position
+		return point.move_toward(aim, 0.14)
+	return end
+
+
+func _door_crossing() -> void:
+	var at := player.position
+	var now_inside := at.z < DOOR.z - 0.17 and at.z > -8.5 and absf(at.x) < 6.2
+	if now_inside == visit_was_inside:
+		return
+	visit_was_inside = now_inside
+	if now_inside:
+		dinner.apply("visit")
+		if int(dinner.state.day) > 1:
+			hud.message("Лида на смене. Узнай, кто вчера закрыл счёт.")
+		else:
+			sound.effect("door")
+	else:
+		var unpaid := str(dinner.state.meal) in ["served", "eaten"]
+		var witnessed := _lida_sees_door()
+		var observation := "seen" if witnessed else "unseen"
+		if sanya_at_stop and not dinner.state.agreed and unpaid:
+			observation = "refused" if witnessed else "unseen_refused"
+		dinner.apply("leave", observation)
+		sound.effect("door")
+		if unpaid:
+			var amount := int(dinner.state.total)
+			match str(dinner.state.meal):
+				"sanya_paid":
+					hud.message("Санёк оставил в кассе %d ₽." % amount)
+				"left_unpaid":
+					hud.message("Счёт на %d ₽ остался у Лиды." % amount)
+	_update_props()
+	_save()
+
+
+func _lida_sees_door() -> bool:
+	var origin: Vector3 = people.lida.position + Vector3.UP * 1.58
+	var target := player.position + Vector3.UP * 1.42
+	var sightline := PhysicsRayQueryParameters3D.create(origin, target, 1)
+	return origin.distance_squared_to(target) < 145.0 and get_world_3d().direct_space_state.intersect_ray(sightline).is_empty()
+
+
+func _advance_scene(delta: float) -> void:
+	if show_check > 0.0:
+		show_check -= delta
+		if show_check <= 0.0:
+			_update_props()
+	if serving > 0.0:
+		serving -= delta
+		if serving <= 0.0 and dinner.apply("serve"):
+			sound.effect("plate")
+			sound.speak("lida_serve")
+			hud.message("Лида  ·  Горячее. Чек на краю стола.")
+			_update_props()
+			_save()
+	if comic_beat > 0.0:
+		comic_beat -= delta
+		if comic_beat <= 0.0:
+			sound.effect("bus")
+			sound.speak("sanya_jacket")
+			_open("jacket", "САНЁК", "«Подержи, я на секунду»", "С улицы слышно, как автобус спускает воздух. Санёк вскакивает и суёт тебе куртку.", [
+				["Взять куртку", _send_sanya.bind(true)],
+				["Пропустить его к выходу", _send_sanya.bind(false)],
+			])
+
+
+func _advance_cast(delta: float) -> void:
+	var sanya: Node3D = people.sanya
+	if sanya_path.is_empty():
+		sanya.call("pose", 0.0, not sanya_at_stop, delta)
+	elif not sanya_at_stop:
+		var target := sanya_path[0]
+		var vector := target - sanya.position
+		sanya.position = sanya.position.move_toward(target, delta * 3.8)
+		if vector.length_squared() > 0.012:
+			sanya.rotation.y = lerp_angle(sanya.rotation.y, atan2(-vector.x, -vector.z), delta * 9.0)
+		sanya.call("pose", 3.8, false, delta)
+		if sanya.position.distance_to(target) < 0.03:
+			sanya_path.remove_at(0)
+			if sanya_path.is_empty():
+				sanya_at_stop = true
+				sanya.rotation.y = 0.0
+	people.timur.call("pose", 0.0, true, delta)
+	people.lida.call("pose", 0.0, false, delta)
+
+
+func _send_sanya(take: bool) -> void:
+	if take:
+		dinner.apply("take_jacket")
+		check_in_hand = false
+		_gesture(player.visual, "receive")
+		_update_props()
+	else:
+		dinner.apply("head_for_bus")
+	_close()
+	_walk_sanya_out()
+	hud.message("Санёк спешит к остановке. Можешь пойти за ним.")
+	_save()
+
+
+func _walk_sanya_out() -> void:
+	sanya_path = PackedVector3Array([
+		Vector3(4.6, 0, 0.45), Vector3(0, 0, 1.0), Vector3(0, 0, 7.6),
+		Vector3(0.35, 0, 20.0), BUS_STOP,
+	])
+
+
+func _refresh_context() -> void:
+	context = ""
+	var at := player.position
+	if driving:
+		context = "exit_car"
+	elif player.seated:
+		context = "table"
+	elif visit_was_inside:
+		if _flat_distance(at, LIDA) < 2.05:
+			context = "lida"
+		elif dinner.state.meal not in ["paid", "sanya_paid", "left_unpaid"] and _flat_distance(at, SEAT) < 1.88:
+			context = "table"
+		elif not sanya_at_stop and sanya_path.is_empty() and _flat_distance(at, SANYA_SEAT) < 1.85:
+			context = "sanya"
+		elif _flat_distance(at, TIMUR_SEAT) < 1.62:
+			context = "timur"
+	elif sanya_at_stop and _flat_distance(at, BUS_STOP) < 2.4:
+		context = "bus_sanya"
+	elif _flat_distance(at, car.position) < 2.7:
+		context = "car"
+	elif _flat_distance(at, HOME) < 4.1 and int(dinner.state.day) == 1 and str(dinner.state.meal) in ["paid", "sanya_paid", "left_unpaid"]:
+		context = "home"
+
+
+func _flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x, a.z).distance_to(Vector2(b.x, b.z))
+
+
+func _act() -> void:
+	match context:
+		"table":
+			_table()
+		"sanya", "lida", "timur":
+			_talk(context)
+		"bus_sanya":
+			dinner.apply("catch_sanya")
+			_save()
+			_talk("sanya")
+		"car":
+			_enter_car()
+		"exit_car":
+			_leave_car()
+		"home":
+			_open("rest", "ДОМ", "Переночевать?", "Утром Лида будет на смене. Санёк обещал зайти к открытию.", [
+				["До утра", _morning],
+				["Остаться во дворе", _close],
+			])
+
+
+func _table() -> void:
+	if not player.seated:
+		if dinner.state.meal == "none":
+			dinner.apply("seat")
+			sound.speak("sanya_seat")
+		player.position = SEAT
+		player.stop()
+		player.seated = true
+		player.visual.rotation.y = -PI * 0.5
+		_save()
+	var rows: Array = []
+	var body := ""
+	var title_text := "Стол у окна"
+	match str(dinner.state.meal):
+		"none", "seated":
+			body = "Санёк занял стол. За выбранное блюдо отвечаешь ты."
+			for item: Dictionary in dinner.menu:
+				rows.append(["%s  ·  %d ₽" % [item.name, item.price], _order.bind(item.id)])
+		"ordered":
+			body = "Лида унесла заказ на кухню."
+			rows.append(["Подождать за столом", _close])
+		"served", "eaten":
+			title_text = str(dinner.state.items[0].name)
+			body = "На чеке %d ₽. %s" % [
+				int(dinner.state.total), "Санёк согласился закрыть счёт." if dinner.state.agreed else "Плательщик — ты.",
+			]
+			if dinner.state.meal == "served":
+				rows.append(["Поесть", _eat])
+			rows.append(["Взять чек и оплатить  ·  %d ₽" % int(dinner.state.total), _pay])
+			if not dinner.state.agreed and not sanya_at_stop and sanya_path.is_empty():
+				rows.append(["Спросить, заплатит ли Санёк", _ask_sanya])
+		"paid":
+			body = "Чек закрыт. Лида получила %d ₽." % int(dinner.state.total)
+	rows.append(["Встать из-за стола", _stand])
+	_open("table", "ДО ПОЛУЧКИ", title_text, body, rows)
+
+
+func _order(id: String) -> void:
+	if dinner.apply("order", id):
+		serving = 1.5
+		sound.speak("lida_order")
+		hud.message("Лида  ·  Сейчас принесу.")
+		_save()
+	_close()
+
+
+func _eat() -> void:
+	if dinner.apply("eat"):
+		_gesture(player.visual, "eat")
+		_call_for_dessert()
+		_update_props()
+		_save()
+	_close()
+
+
+func _call_for_dessert() -> void:
+	if comic_started:
+		return
+	comic_started = true
+	comic_beat = 2.6
+	sound.speak("sanya_dessert")
+	hud.message("Санёк  ·  " + CALL_OUT)
+
+
+func _pay() -> void:
+	if dinner.apply("pay"):
+		check_in_hand = true
+		show_check = 0.22
+		_gesture(player.visual, "receive")
+		_update_props()
+		sound.effect("terminal")
+		hud.message("Лида получила %d ₽. Счёт закрыт." % int(dinner.state.total))
+		_save()
+	else:
+		hud.message("На счёте не хватает денег.")
+	_close()
+
+
+func _ask_sanya() -> void:
+	dinner.apply("ask_sanya")
+	_save()
+	_talk("sanya")
+
+
+func _stand() -> void:
+	player.seated = false
+	player.position = AISLE
+	player.visual.rotation.y = PI
+	player.heading = PI
+	player.stop()
+	reset_camera = true
+	_close()
+	_save()
+
+
+func _talk(who: String) -> void:
+	var names := {"lida": "Лида", "sanya": "Санёк", "timur": "Тимур"}
+	inspection = dinner.line(who)
+	if int(dinner.state.day) > 1:
+		comments[who] = true
+	if who == "timur":
+		if dinner.has_event("timur", "agreed"):
+			sound.speak("timur_agreed")
+		elif dinner.has_event("timur", "entrusted_jacket"):
+			sound.speak("timur_jacket")
+		else:
+			sound.speak("timur_memory" if dinner.has_event("timur", "ordered") else "timur_hello")
+	elif who == "lida":
+		sound.speak("lida_" + _lida_voice())
+	else:
+		var followup := ""
+		if int(dinner.state.day) > 1:
+			if dinner.has_event("sanya", "returned_jacket"):
+				followup = "sanya_returned"
+			elif dinner.state.get("jacket", "") == "hero":
+				followup = "sanya_kept" if dinner.state.get("follows_bus", false) else "sanya_stayed"
+		sound.speak("sanya_" + _sanya_voice(), followup)
+	var rows: Array = []
+	if int(dinner.state.debt) > 0 and who == dinner.state.creditor and int(dinner.state.day) > 1:
+		rows.append(["Вернуть %d ₽" % int(dinner.state.debt), _repay.bind(who)])
+	if who == "sanya" and dinner.state.get("jacket", "") == "hero" and (sanya_at_stop or int(dinner.state.day) > 1):
+		rows.append(["Отдать куртку", _return_jacket])
+	rows.append(["Закончить разговор", _close])
+	if who == "lida" and int(dinner.state.day) > 1:
+		rows.append(["Попросить чай в долг", _ask_lida_credit])
+	_open("talk_" + who, "ОСТАНОВКА" if sanya_at_stop and who == "sanya" else "ДО ПОЛУЧКИ", names[who], inspection, rows)
+	_save()
+
+
+func _lida_voice() -> String:
+	if dinner.has_event("lida", "repaid"):
+		return "repaid"
+	match str(dinner.state.meal):
+		"paid":
+			return "self"
+		"sanya_paid":
+			return "sanya_paid"
+		"left_unpaid":
+			return "unpaid"
+	return "hello"
+
+
+func _sanya_voice() -> String:
+	if context == "bus_sanya":
+		return "returned" if dinner.has_event("sanya", "returned_jacket") else "bus"
+	if dinner.has_event("sanya", "repaid"):
+		return "repaid"
+	if dinner.state.creditor == "sanya":
+		return "covered"
+	if dinner.state.agreed and dinner.state.outcome == "":
+		return "agrees"
+	match str(dinner.state.outcome):
+		"self":
+			return "self"
+		"agreed":
+			return "agreed"
+		"walkout":
+			return "walkout"
+	return "seat"
+
+
+func _ask_lida_credit() -> void:
+	if not dinner.apply("ask_credit"):
+		return
+	inspection = dinner.credit_line()
+	var result: Dictionary = dinner.state.credit_result
+	match str(result.get("reason", "")):
+		"seen":
+			sound.speak("lida_credit_seen")
+		"rumor":
+			sound.speak("lida_credit_rumor")
+		_:
+			sound.speak("lida_credit_yes")
+	var rows := [["Вернуться к разговору", _talk.bind("lida")], ["Чай по кассе  ·  90 ₽", _buy_tea]]
+	if bool(result.get("allowed", false)):
+		rows.insert(1, ["Записать чай на свой счёт", _buy_tea.bind(true)])
+	_open("credit_lida", "ДО ПОЛУЧКИ", "Лида", inspection, rows)
+	if bool(result.get("recorded", false)):
+		hud.message("Чёртофон  ·  «До получки» просит предоплату")
+	_save()
+
+
+func _buy_tea(credit := false) -> void:
+	if credit:
+		dinner.state["tea_debt"] = int(dinner.state.get("tea_debt", 0)) + 90
+	elif not Ledger.new(dinner.state).transfer("hero", Dinner.VENUE, 90, "tea_at_counter"):
+		hud.message("На чай нужно 90 ₽.")
+		return
+	sound.effect("plate")
+	hud.message("Лида налила чай. " + ("В тетради ещё 90 ₽." if credit else "Оплачено 90 ₽."))
+	_close()
+	_save()
+
+
+func _repay(who: String) -> void:
+	if dinner.apply("repay"):
+		hud.message("Долг закрыт.")
+		sound.effect("terminal")
+		_talk(who)
+
+
+func _return_jacket() -> void:
+	if dinner.apply("return_jacket"):
+		_gesture(player.visual, "give")
+		_update_props()
+		hud.message("Куртка снова у Санька.")
+		_save()
+	_talk("sanya")
+
+
+func _gesture(actor: Node3D, kind: String) -> void:
+	if actor.has_method("gesture"):
+		actor.call("gesture", kind)
+
+
+func _update_props() -> void:
+	var status := str(dinner.state.meal)
+	var food := status == "served"
+	var check: bool = status in ["served", "eaten"] and dinner.state.inside
+	if world.has_method("set_table_scene"):
+		world.call("set_table_scene", food, check or show_check > 0.0)
+	if player.visual.has_method("hold"):
+		var item := "receipt" if check_in_hand and show_check <= 0.0 else ("jacket" if dinner.state.get("jacket", "") == "hero" else "")
+		player.visual.call("hold", item)
+
+
+func _enter_car() -> void:
+	driving = true
+	player.hide()
+	player.stop()
+	car.speed = 0.0
+	car.face_destination()
+	reset_camera = true
+	sound.effect("door")
+	hud.message("W — газ   ·   S — назад   ·   E — выйти   ·   F — радио")
+	_save()
+
+
+func _leave_car() -> void:
+	if absf(car.speed) > 1.2:
+		hud.message("Сначала останови машину.")
+		return
+	driving = false
+	player.position = Vector3(car.position.x - 1.78, 0.06, car.position.z)
+	player.heading = PI if car.sign_z > 0.0 else 0.0
+	player.show()
+	player.stop()
+	reset_camera = true
+	sound.effect("door")
+	_save()
+
+
+func _morning() -> void:
+	if not dinner.apply("next_day"):
+		return
+	minutes = 8.0 * 60.0
+	people.sanya.position = SANYA_SEAT
+	people.sanya.rotation.y = PI * 0.5
+	sanya_at_stop = false
+	sanya_path.clear()
+	comic_beat = 0.0
+	_set_fps()
+	_close()
+	_save()
+	hud.message("Суббота, 08:00. Вернись в «До получки».")
+
+
+func _close() -> void:
+	mode = "play"
+	panel = ""
+	hud.clear_overlay()
+	sound.ambience(true)
+	_refresh_readout(1.0)
+
+
+func _open(id: String, kicker: String, title_text: String, body: String, rows: Array) -> void:
+	mode = "modal"
+	panel = id
+	if not driving:
+		player.stop()
+	hud.panel(kicker, title_text, body, rows)
+	_publish_qa()
+
+
+func _pause() -> void:
+	_save()
+	_open("pause", "ЧЁРТ", "Пауза", "Текущий прогресс записан, если браузер разрешил сохранение.", [
+		["Вернуться", _close],
+		["Управление и настройки", func(): _help(false)],
+		["В главное меню", _show_title],
+	])
+
+
+func _phone() -> void:
+	var body := "Наличными %d ₽   ·   На карте %d ₽" % [int(dinner.state.cash), int(dinner.state.card)]
+	if int(dinner.state.debt) > 0:
+		body += "\nДолг %d ₽ — %s." % [int(dinner.state.debt), "Саньку" if dinner.state.creditor == "sanya" else "ресторану"]
+	if int(dinner.state.get("tea_debt", 0)) > 0:
+		body += "\nЧай у Лиды — ещё %d ₽." % int(dinner.state.tea_debt)
+	body += "\n\n" + _objective()
+	var count := Reputation.new(dinner.state).count()
+	_open("phone", "ЧЁРТОФОН", "Дела и деньги", body, [
+		["Убрать телефон", _close],
+		["Репутация  ·  %d из 20" % count, _reputation_places.bind("brod")],
+	])
+
+
+func _reputation_places(id: String) -> void:
+	var reputation := Reputation.new(dinner.state)
+	for place: Dictionary in reputation.map():
+		if place.id != id:
+			continue
+		var rows := []
+		for site: Dictionary in place.sites:
+			var color := Color("#ed8272") if site.status == "red" else Hud.DIM
+			var status := "предоплата" if site.status == "red" else "обычные условия"
+			rows.append(["%s  ·  %s" % [site.name, status], _reputation_note.bind(place, site), color])
+		rows.append(["Все поселения", _reputation_page.bind(0)])
+		rows.append(["Назад", _phone])
+		_open("reputation", "ЗДЕСЬ ТЕБЯ ЗНАЮТ  ·  %d ИЗ 20" % reputation.count(), place.name,
+			"До отказа нужно прийти самому или услышать о решении от местных.", rows)
+		return
+
+
+func _reputation_note(place: Dictionary, site: Dictionary) -> void:
+	var reason := str(site.get("reason", ""))
+	if reason.is_empty() and site.id == "do_poluchki" and site.status == "red":
+		reason = "Лида видела, как ты ушёл с открытым счётом. Теперь сначала расчёт."
+	if reason.is_empty():
+		reason = "Ты ещё не получил предупреждения от хозяина."
+	_open("reputation_note", place.name.to_upper(), site.name, reason,
+		[["К адресам", _reputation_places.bind(place.id)]])
+
+
+func _reputation_page(page: int) -> void:
+	var reputation := Reputation.new(dinner.state)
+	var locations := reputation.map()
+	var rows := []
+	var start := page * 5
+	for index in range(start, mini(start + 5, locations.size())):
+		var entry: Dictionary = locations[index]
+		var color := Color("#ed8272") if entry.status == "red" else Hud.DIM
+		rows.append([entry.name, _reputation_places.bind(entry.id), color])
+	if page < 3:
+		rows.append(["Следующие адреса", _reputation_page.bind(page + 1)])
+	if page > 0:
+		rows.append(["Предыдущие адреса", _reputation_page.bind(page - 1)])
+	rows.append(["В телефон", _phone])
+	_open("reputation_list", "ЧЁРТОФОН", "%d из 20" % reputation.count(),
+		"Местные могут знать разные истории об одном человеке.", rows)
+
+
+func _help(from_title: bool) -> void:
+	_open("help_title" if from_title else "help", "НАСТРОЙКИ", "Управление",
+		"WASD — движение, Shift — бег. Вращай камеру стрелками или мышью с зажатой правой кнопкой. E — действие, Tab — телефон, Esc — пауза, F в машине — радио. В диалоге работают цифры 1–9.",
+		[
+			["Графика  ·  %s" % ("Тихо, 30 кадров/с" if quiet else "Плавно, 60 кадров/с"), _toggle_quiet.bind(from_title)],
+			["Звук  ·  %s" % ("выключен" if muted else "включён"), _toggle_mute.bind(from_title)],
+			["Назад", _show_title if from_title else _pause],
+		])
+
+
+func _toggle_quiet(from_title: bool) -> void:
+	quiet = not quiet
+	_set_fps()
+	_help(from_title)
+
+
+func _toggle_mute(from_title: bool) -> void:
+	muted = not muted
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), muted)
+	_help(from_title)
+
+
+func _set_fps() -> void:
+	Engine.max_fps = 30 if quiet else 60
+	var height := float(DisplayServer.window_get_size().y)
+	get_viewport().scaling_3d_scale = clampf(850.0 / maxf(1.0, height), 0.38, 1.0) if quiet else 1.0
+
+
+func _refresh_readout(delta: float) -> void:
+	refresh_tick += delta
+	if refresh_tick < 0.14:
+		return
+	refresh_tick = 0.0
+	if mode == "title":
+		return
+	var mins := int(minutes)
+	var stamp := "%s  %02d:%02d" % ["ПТ" if int(dinner.state.day) == 1 else "СБ", int(minutes / 60.0), mins % 60]
+	var prompt: String = {
+		"lida": "E   ·   Поговорить с Лидой", "sanya": "E   ·   Поговорить с Саньком",
+		"timur": "E   ·   Поговорить с Тимуром", "bus_sanya": "E   ·   Окликнуть Санька",
+		"table": "E   ·   Стол" if player.seated else "E   ·   Сесть с кентами",
+		"car": "E   ·   Сесть в машину", "exit_car": "E   ·   Выйти из машины", "home": "E   ·   Пойти домой",
+	}.get(context, "")
+	hud.update_status("ДО ПОЛУЧКИ" if visit_was_inside else "СОЛНЕЧНЫЙ БРОД", _objective(), stamp, prompt if mode == "play" else "")
+	sound.location(visit_was_inside, driving, player.velocity, raining)
+	_publish_qa()
+
+
+func _objective() -> String:
+	if int(dinner.state.day) > 1:
+		if comments.has_all(["lida", "sanya"]):
+			return "Вчерашний счёт выяснен"
+		return "Спроси Лиду и Санька о вчерашнем"
+	match str(dinner.state.meal):
+		"none":
+			return "Сядь с кентами" if visit_was_inside else "Дойди до «До получки»"
+		"seated":
+			return "Сделай заказ"
+		"ordered":
+			return "Дождись Лиду"
+		"served", "eaten":
+			return "Реши, что делать со счётом"
+	return "Возвращайся домой" if not visit_was_inside else "Выйди из заведения"
+
+
+func _update_marker() -> void:
+	if mode != "play" or player.seated:
+		hud.update_marker(Vector2.ZERO, "", false)
+		return
+	var target := DOOR
+	var name := "До получки"
+	if visit_was_inside:
+		if int(dinner.state.day) > 1 and not comments.has("lida"):
+			target = LIDA
+			name = "Лида"
+		elif int(dinner.state.day) > 1 and not comments.has("sanya"):
+			target = SANYA_SEAT
+			name = "Санёк"
+		elif dinner.state.meal == "none":
+			target = SEAT
+			name = "Стол у окна"
+		else:
+			hud.update_marker(Vector2.ZERO, "", false)
+			return
+	elif sanya_at_stop and _flat_distance(player.position, BUS_STOP) < 21 and not dinner.state.get("follows_bus", false):
+		target = BUS_STOP
+		name = "Санёк"
+	elif int(dinner.state.day) == 1 and str(dinner.state.meal) in ["paid", "sanya_paid", "left_unpaid"]:
+		target = HOME if driving or car.position.z > 170.0 else car.position
+		name = "Дом" if target == HOME else "Машина"
+	var distance := _flat_distance(player.position, target)
+	var pin := target + Vector3(0, 2.55, 0)
+	var bounds := get_viewport().get_visible_rect().size
+	var point := camera.unproject_position(pin)
+	point.x = clampf(point.x, 86, bounds.x - 86)
+	point.y = clampf(point.y, 122, bounds.y - 105)
+	hud.update_marker(point, "%s  ·  %d м" % [name, int(distance)], distance > 3.0 and not camera.is_position_behind(pin))
+
+
+func _add_inputs() -> void:
+	var keyboard := {
+		"move_forward": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN],
+		"move_left": [KEY_A], "move_right": [KEY_D],
+		"look_left": [KEY_LEFT, KEY_Q], "look_right": [KEY_RIGHT, KEY_R],
+		"run": [KEY_SHIFT], "act": [KEY_E], "pause": [KEY_ESCAPE], "phone": [KEY_TAB], "radio": [KEY_F],
+	}
+	for action: String in keyboard:
+		InputMap.add_action(action)
+		for key in keyboard[action]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = key
+			InputMap.action_add_event(action, ev)
+
+
+func _publish_qa() -> void:
+	if not qa:
+		return
+	var snapshot := JSON.stringify({
+		"mode": mode, "panel": panel, "context": context, "line": inspection,
+		"hero": [player.position.x, player.position.y, player.position.z],
+		"car": [car.position.x, car.position.z], "driving": driving,
+		"day": dinner.state.day, "meal": dinner.state.meal, "cash": dinner.state.cash,
+		"card": dinner.state.card, "debt": dinner.state.debt, "payer": dinner.state.payer,
+		"inside": visit_was_inside, "heading": player.heading, "seated": player.seated,
+		"at_stop": sanya_at_stop, "sanya": [people.sanya.position.x, people.sanya.position.z],
+		"jacket": dinner.state.get("jacket", ""), "followed": dinner.state.get("follows_bus", false),
+		"comments": comments, "save_error": slot.error, "revision": slot.revision, "audio": sound.last_clip,
+		"visits": dinner.state.visits, "fps": Engine.get_frames_per_second(),
+		"refusal": dinner.state.get("credit_result", {}), "site": Reputation.new(dinner.state).site_status("brod", "do_poluchki"),
+	})
+	JavaScriptBridge.eval("window.chertQA = " + snapshot)

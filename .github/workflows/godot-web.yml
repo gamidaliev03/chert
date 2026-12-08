@@ -1,0 +1,40 @@
+name: Godot web candidate
+on:
+  push:
+    branches: ["godot/**"]
+  pull_request:
+    paths:
+      - "game/**"
+      - "tools/chert/**"
+      - ".github/workflows/godot-web.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.5.1-stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot and its single-threaded web template
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/$GODOT_VERSION"
+          archive="Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          curl -fLsS --retry 3 "$base/$archive" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/Godot_v${GODOT_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          curl -fLsS --retry 3 "$base/Godot_v${GODOT_VERSION}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          templates="$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          mkdir -p "$templates"
+          unzip -j "$RUNNER_TEMP/templates.tpz" templates/web_nothreads_release.zip -d "$templates"
+      - name: Import, check, and export a versioned web candidate
+        run: tools/chert/build_web.sh "$RUNNER_TEMP/preview/chert" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chert-web-${{ github.sha }}
+          path: ${{ runner.temp }}/preview/
+          include-hidden-files: true
