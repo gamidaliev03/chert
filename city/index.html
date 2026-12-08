@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<base href="./builds/525ad8abafe6/">
+<meta name="chert-wasm-gzip" content="true">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151c19">
+<title>ЧЁРТ — Солнечный Брод</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151c19;color:#faf2df;font:16px system-ui,sans-serif;overflow:hidden}
+canvas{display:block;outline:none}
+#boot{position:absolute;inset:0;display:grid;align-content:end;padding:clamp(24px,7vw,100px);background:radial-gradient(ellipse at 80% 5%,#544232 0%,#202821 46%,#141c19 74%)}
+#boot[hidden],#retry[hidden]{display:none}
+#district{font-weight:750;letter-spacing:.16em;color:#e1ac70}
+h1{font-size:clamp(62px,13vw,150px);line-height:.85;margin:24px 0;color:#f5e4c6;letter-spacing:-.08em}
+#status{max-width:36rem;color:#d7d2be;line-height:1.55}
+progress{width:min(340px,100%);height:10px;accent-color:#e1ac70}
+button{width:max-content;border:0;padding:12px 18px;background:#e1ac70;color:#201911;font:inherit;font-weight:700;border-radius:4px;cursor:pointer}
+</style>
+
+</head>
+<body>
+<canvas id="canvas" aria-label="Игра ЧЁРТ" tabindex="0"></canvas>
+<div id="boot">
+  <div id="district">СОЛНЕЧНЫЙ БРОД</div>
+  <h1>ЧЁРТ</h1>
+  <p id="status" role="status">Загружаем игру…</p>
+  <progress id="progress" aria-label="Загрузка игры"></progress>
+  <button id="retry" type="button" hidden>Загрузить снова</button>
+</div>
+<noscript>Для запуска игры нужен JavaScript.</noscript>
+<script src="index.js"></script>
+<script>
+const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":12380636,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const boot = document.getElementById("boot");
+const savePath = location.pathname.replace(/\/builds\/[^/]+\/index\.html$/, "/").replace(/(?:\/index\.html|\/)$/, "");
+window.chertStorage = {
+  read(index) {
+    try { return localStorage.getItem(`chert-godot-v1:${savePath}:${index}`) || ""; }
+    catch { return ""; }
+  },
+  write(index, record) {
+    try { localStorage.setItem(`chert-godot-v1:${savePath}:${index}`, record); return true; }
+    catch { return false; }
+  }
+};
+if (typeof DecompressionStream !== "undefined" && document.querySelector('meta[name="chert-wasm-gzip"]')) {
+  const request = window.fetch.bind(window);
+  const wasm = new URL(config.executable + ".wasm", document.baseURI);
+  window.fetch = async function(input, init) {
+    const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
+    if (url.href === wasm.href) {
+      try {
+        const response = await request(new URL(wasm.href + ".gz"), init);
+        if (response.ok && response.body) {
+          const body = response.body.pipeThrough(new DecompressionStream("gzip"));
+          return new Response(body, {headers:{"content-type":"application/wasm"}});
+        }
+      } catch {
+        // The uncompressed link also works on a server without prepacked assets.
+      }
+    }
+    return request(input, init);
+  };
+}
+const statusLine = document.getElementById("status");
+const retry = document.getElementById("retry");
+const progress = document.getElementById("progress");
+retry.onclick = () => location.reload();
+const startupTimeout = setTimeout(() => { if (!boot.hidden) failed("Игра загружается слишком долго. Попробуйте ещё раз."); }, 40000);
+window.chertReady = () => { clearTimeout(startupTimeout); boot.hidden = true; document.getElementById("canvas").focus(); };
+function failed(message) {
+  statusLine.textContent = message;
+  progress.hidden = true;
+  retry.hidden = false;
+}
+if (typeof Engine === "undefined") failed("Файлы игры не загрузились.");
+else if (Engine.getMissingFeatures({threads:false}).length)
+  failed("Игра требует браузер с WebGL 2 и WebAssembly.");
+else new Engine(config).startGame({onProgress(current, total) {
+  if (total > 0) { progress.max = total; progress.value = current; }
+}}).catch(() => failed("Загрузка прервалась. Проверьте соединение и попробуйте снова."));
+</script>
+</body>
+</html>
+
