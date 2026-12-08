@@ -105,6 +105,7 @@ func _city_hall() -> void:
 	_check(office.ledger.balance(west.worker) == 4400 and office.ledger.balance(east.worker) == 3600, "Рабочим выплатили индивидуальные суммы")
 	_check(office.ledger.balance("hero") == funds + 12000 and office.ledger.balance(Mayor.PAYROLL_ACCOUNT) == 0, "Сохранён прежний гонорар, фонд погашен")
 	_check(not office.resolve("honor") and office.state.payroll_history.size() == 1, "Прямой повтор расчёта отклоняется")
+	world.game.rows.clear()
 	world = TestWorld.new(_copy(office.shared))
 	office = world.mayor
 	office.shared.minute = 4879
@@ -131,13 +132,23 @@ func _city_hall() -> void:
 	_check(office.reputation.count() == 19 and not office.reputation.won(), "Мэрия при 19/20 не запускает титры")
 	_check(_remembers(office, west.worker, "kunis_salary_missing") and _remembers(office, "bereg.197", "kunis_bankruptcy_announced"), "Рабочий помнит свой долг, горожанин слышал объявление")
 	_check(not _remembers(office, "bereg.197", "kunis_salary_missing"), "Горожанину не приписано знание бухгалтерии")
+	var original_debts: int = office.shared.contracts.size()
+	_check(original_debts == 5 and office.ledger.liability(4880) == office.payroll_total(),"Пять работников стали отдельными кредиторами")
 	var loaded := TestWorld.new(_copy(office.shared))
+	_check(loaded.mayor.shared.contracts.size() == original_debts,"Загрузка не добавляет повторные требования по зарплате")
+	var stock_before := int(loaded.mayor.state.stock.old_brewery)
+	_check(loaded.mayor.claim_stock("old_brewery") and not loaded.mayor.claim_stock("pier_brewery"),"Собственник забрал только один реальный ящик")
+	_check(int(loaded.mayor.state.stock.old_brewery)==stock_before-6,"Ящик списан со своего завода")
+	loaded.mayor.shared.wallets.mall_bereg=2000
+	_check(loaded.mayor.sell_crate("mall_bereg") and not loaded.mayor.sell_crate("mall_bereg") and loaded.mayor.freight.available("mall_bereg")==6,"Приёмка получила исходные шесть бутылок и перевела деньги однажды")
 	Runtime.brewery(loaded, "brewery_east")
 	_check("Где наши 3600 ₽" in loaded.game.body and not loaded.mayor.resolve("betray"), "После загрузки работник помнит сумму, повторной выдачи денег нет")
 	Runtime.panel(loaded)
 	_check("Артём Зуев" in loaded.game.title and loaded.game.saves == 1, "Кабинет доступен после загрузки при продолжающейся игре")
 	loaded.mayor.reputation.request_credit(Mayor.SETTLEMENT, "hotel", "clerk")
 	_check(loaded.mayor.reputation.count() == 20 and loaded.mayor.reputation.won(), "Двадцатая метка появляется через личный отказ после собрания")
+	world.game.rows.clear()
+	loaded.game.rows.clear()
 
 
 func _legacy_migration() -> void:

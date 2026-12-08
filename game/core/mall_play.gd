@@ -334,10 +334,9 @@ func _settle(id: String, result: String) -> void:
 		game._close()
 		game.hud.message("Расчёт пока невозможен. Проверь ведомость у рампы.")
 		return
-	else:
-		accounts.book.erase("destination")
-		accounts.book.erase("report")
-		game._save()
+	accounts.book.erase("destination")
+	accounts.book.erase("report")
+	game._save()
 	game._close()
 	game.hud.message({"share":"Деньги разделены. Партнёр запомнил расчёт.","keep":"Взял всё. Напарник видел ведомость.","report":"Имя в объяснении. Показания останутся в деле."}[result])
 

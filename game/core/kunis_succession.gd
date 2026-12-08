@@ -99,7 +99,9 @@ static func brewery(world, point: String, buy := false) -> void:
 		"paid":
 			text += "\n«Расчёт получили полностью. У этой партии своя ведомость»."
 		"stolen":
-			text += "\n«Что за банкротство? Я подписывал бумаги, в фонде были деньги. Где наши %d ₽?»" % int(report.wage)
+			var claim: String=office.state.payroll.get("workers",{}).get(worker,{}).get("contract","")
+			var balance := office.ledger.amount_due(claim,minute) if not claim.is_empty() else int(report.wage)
+			text += "\n«Что за банкротство? Я подписывал бумаги, в фонде были деньги. Где наши %d ₽?»" % balance if balance>0 else "\n«Зарплату вернул. А как у тебя случилось банкротство — не забуду»."
 	var rows: Array = []
 	if office.state.get("stock_owner","") == "hero" and office.state.owner_crates.is_empty() and int(report.stock)>=6:
 		rows.append(["Забрать ящик со своего склада · 6 бутылок",_claim_crate.bind(world,id)])

@@ -139,16 +139,7 @@ func _clearance(truck: Truck, pose: Transform3D, speed: float, aboard: bool) -> 
 		return 0.0
 	query.motion = forward * reach
 	var fraction := space.cast_motion(query)
-	var clearance := reach * float(fraction[0]) if fraction.size() > 0 else reach
-	for row: Dictionary in story.street_people.actors.values():
-		var pedestrian: Node3D = row.actor
-		if not is_instance_valid(pedestrian):
-			continue
-		var offset := pedestrian.global_position + Vector3.UP * 1.0 - start
-		var ahead := forward.dot(offset)
-		if ahead >= -.2 and absf(offset.y) < 1.65 and absf(pose.basis.x.dot(offset)) < Truck.WIDTH * .5 + .42:
-			clearance = minf(clearance, maxf(0.0, ahead - .5))
-	return clearance
+	return reach * float(fraction[0]) if fraction.size() > 0 else reach
 
 
 func _pose(gate: String, along: float) -> Transform3D:

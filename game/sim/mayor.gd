@@ -55,12 +55,17 @@ func _init(data: Dictionary) -> void:
 	state.get_or_add("payroll_history", [])
 	state.get_or_add("announcement", {})
 	state.get_or_add("office_holder", "hero" if state.betrayed else MAYOR)
+	if state.betrayed:
+		state.get_or_add("stock_owner","hero")
 	for id: String in BREWERIES:
 		state.stock.get_or_add(id, BREWERIES[id].stock)
 		if state.breweries.has(id):
 			state.breweries[id].get_or_add("worker", BREWERIES[id].worker)
 		if id in state.handed_over:
 			state.notes.get_or_add(id, _note(id, int(state.deal_accepted_at)))
+
+	if state.betrayed and state.payroll.get("status","") == "stolen":
+		_register_wage_claims()
 
 func advance(delta_seconds: float, active: bool = true) -> void:
 	if active and delta_seconds > 0.0 and is_finite(delta_seconds):
@@ -214,6 +219,7 @@ func resolve(outcome: String) -> bool:
 		"betray":
 			ledger.transfer(PAYROLL_ACCOUNT, "hero", payroll_total(), "kunis_payroll_taken")
 			_close_payroll("stolen")
+			_register_wage_claims()
 			state.deal = "betrayed"
 			state.betrayed = true
 			state.monopoly = false
@@ -283,6 +289,25 @@ func _close_payroll(result: String) -> void:
 	state.payroll.workers = list
 	state.payroll.notes = state.notes.duplicate(true)
 	state.payroll_history.append(state.payroll.duplicate(true))
+
+func _register_wage_claims() -> void:
+	# Only workers named on this particular signed payroll have a claim.
+	for employee: String in state.payroll.workers:
+		var row: Dictionary = state.payroll.workers[employee]
+		if not str(row.get("contract","")).is_empty():
+			continue
+		var left := int(row.due)-int(row.paid)
+		if left <= 0:
+			continue
+		var issued := int(state.payroll.get("closed",_minute()))
+		var contract := ledger.issue(employee,"hero","tab",left,issued,{"site":employee})
+		if not contract.is_empty():
+			row.contract=contract
+			var gate := str(FACTORY_GATES.find_key(row.brewery))
+			var deal: Dictionary=ledger.state.contracts[contract]
+			deal.site=gate
+			deal.meeting=gate
+			deal.purpose="unpaid_brewery_wages"
 
 func _minute() -> int:
 	return int(shared.get("minute", 0))
