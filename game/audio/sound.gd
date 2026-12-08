@@ -18,6 +18,7 @@ var greenlight := false
 var indoors := false
 var raining := false
 var radio_enabled := true
+var portable := false
 var wheel := false
 var previous := 0.0
 
@@ -123,7 +124,7 @@ func _begin_radio() -> void:
 func _radio_music() -> void:
 	if not greenlight or not radio_enabled:
 		return
-	if wheel and radio_state.is_valid():
+	if (wheel or portable) and radio_state.is_valid():
 		var shared: Dictionary = radio_state.call()
 		var item := programme.next(shared)
 		_play(groups.Music, "kunis/" + str(item.clip), -25.0 if groups.Voice.playing else -17.0, false)

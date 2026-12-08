@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Ledger = preload("res://sim/ledger.gd")
+const KaraokeBook := preload("res://sim/karaoke_book.gd")
 
 const BETS := [50, 100, 250, 500]
 const SUITS := ["♣", "♦", "♥", "♠"]
@@ -49,6 +50,7 @@ func _init(data: Dictionary) -> void:
 	state.get_or_add("poker", {})
 	state.get_or_add("last_poker", {})
 	state.get_or_add("seen_bluffs", 0)
+	state.get_or_add("song_serial", 0)
 
 func casino_terms() -> Dictionary:
 	var chance := 0.0
@@ -327,23 +329,44 @@ func take_fish_for_meal(id: String) -> bool:
 	return true
 
 func song_chart(id: String) -> Dictionary:
-	if not SONGS.has(id):
+	var metadata: Dictionary = KaraokeBook.SONGS.get(id, SONGS.get(id, {}))
+	if metadata.is_empty():
 		return {}
-	var metadata: Dictionary = SONGS[id]
 	var beats: Array[Dictionary] = []
 	var interval := 60.0 / float(metadata.bpm)
+	var steps: Array = metadata.get("steps", [])
+	var end := 1.0
 	for i in range(metadata.keys.size()):
+		var key := int(metadata.keys[i])
+		var beat := int(steps[i]) if not steps.is_empty() else i
+		end = 1.0 + beat * interval
+		var pitch := int(metadata.pitches[key]) if metadata.has("pitches") else int(metadata.notes[i])
 		beats.append({
-			"index": i, "at": 1.0 + float(i) * interval,
-			"key": int(metadata.keys[i]), "note": int(metadata.notes[i]),
+			"index": i, "at": end, "key": key, "note": pitch,
 		})
 	return {"id": id, "title": metadata.title, "line": metadata.line, "beats": beats,
-		"duration": 1.0 + float(metadata.keys.size()) * interval}
+		"fee": int(metadata.get("fee", 0)), "bpm": int(metadata.bpm), "duration": end + interval}
 
-func start_song(id: String) -> bool:
-	if not SONGS.has(id) or not state.song.is_empty():
+func songs_for(venue: String) -> Array[String]:
+	var songs: Array[String] = []
+	if KaraokeBook.SONGS.has(venue):
+		songs.append(venue)
+	songs.append_array(["sadovaya", "pier"])
+	return songs
+
+func start_song(id: String, venue := "") -> bool:
+	var chart := song_chart(id)
+	if chart.is_empty() or not state.song.is_empty():
 		return false
-	state.song = {"id": id, "hits": {}, "progress": 0.0, "errors": 0}
+	if KaraokeBook.SONGS.has(id) and venue != id:
+		return false
+	var serial := int(state.song_serial) + 1
+	var fee := int(chart.fee)
+	if fee > 0 and not ledger.transfer("hero", venue, fee, "karaoke_song_%d" % serial):
+		return false
+	state.song_serial = serial
+	state.song = {"id": id, "venue": venue, "receipt": serial, "fee": fee,
+		"hits": {}, "progress": 0.0, "errors": 0}
 	return true
 
 func song_progress(elapsed: float) -> Dictionary:
@@ -383,8 +406,11 @@ func finish_song(elapsed: float) -> Dictionary:
 		return {}
 	var hits: Dictionary = state.song.hits
 	var points := 0
+	var hit_count := 0
 	for score in hits.values():
 		points += int(score)
+		if int(score) > 0:
+			hit_count += 1
 	points = maxi(0, points - int(state.song.errors))
 	var max_points: int = chart.beats.size() * 2
 	var percent := roundi(float(points) * 100.0 / float(max_points))
@@ -392,7 +418,8 @@ func finish_song(elapsed: float) -> Dictionary:
 	var previous: int = int(state.scores.get(id, 0))
 	state.scores[id] = maxi(percent, previous)
 	state.song = {}
-	return {"id": id, "title": chart.title, "accuracy": percent, "best": int(state.scores[id])}
+	return {"id": id, "title": chart.title, "accuracy": percent, "best": int(state.scores[id]),
+		"hit_count": hit_count, "total": chart.beats.size()}
 
 func leave_stage() -> void:
 	state.song = {}

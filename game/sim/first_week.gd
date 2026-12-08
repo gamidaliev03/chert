@@ -20,6 +20,7 @@ const ITEMS := {
 }
 const RITA_SAVINGS := 2600
 const WALLETS := {"delivery": 12000, "pawnshop": 12000, "receiving": 9000}
+const STORE_WITNESS := "brod.195"
 
 var campaign: Campaign
 var population: Population
@@ -149,15 +150,28 @@ func act(place: String, verb: String, detail: String = "") -> bool:
 			return _car(place, detail)
 		"buy_goods":
 			return place == "store" and _buy_goods(detail)
+		"take_groceries":
+			if not can_take_groceries() or place != "store":
+				return false
+			_move_item("groceries", "store", "hero", "store", "awaiting_checkout")
+			last_line = "Запечатанный пакет в сумке. Его можно оплатить у кассы или положить обратно."
+			return true
+		"put_back_groceries":
+			if place != "store" or not groceries_at_checkout():
+				return false
+			_move_item("groceries", "store", "store", "store", "put_back")
+			return true
+		"leave_with_groceries":
+			return place == "store" and _leave_with_groceries(detail)
 		"sell_goods":
 			return _sell_goods(place, detail)
 		"eat_groceries":
-			if state.items.groceries.holder != "hero" or not eat("sandwich"):
+			if not can_use_groceries() or not eat("sandwich"):
 				return false
 			_move_item("groceries", "hero", "", "", "consumed")
 			return true
 		"give_groceries":
-			if place != "food_court" or detail not in GROUP or state.items.groceries.holder != "hero":
+			if place != "food_court" or detail not in GROUP or not can_use_groceries():
 				return false
 			_move_item("groceries", detail, detail, place, "shared")
 			_change_trust(detail, 4)
@@ -373,7 +387,9 @@ func _car(place: String, option: String) -> bool:
 	return false
 
 func _buy_goods(id: String) -> bool:
-	if not ITEMS.has(id) or not ITEMS[id].has("buy") or state.items[id].holder != "store":
+	if not ITEMS.has(id) or not ITEMS[id].has("buy"):
+		return false
+	if state.items[id].holder != "store" and not (id == "groceries" and groceries_at_checkout()):
 		return false
 	if not has_transport() or state.items.bag.holder != "hero":
 		return false
@@ -384,10 +400,37 @@ func _buy_goods(id: String) -> bool:
 	state.earnings -= price
 	return true
 
+
+func can_take_groceries() -> bool:
+	return state.items.groceries.holder == "store" and state.items.bag.holder == "hero" and has_transport()
+
+
+func groceries_at_checkout() -> bool:
+	return state.items.groceries.holder == "hero" and state.items.groceries.status == "awaiting_checkout"
+
+
+func can_use_groceries() -> bool:
+	return state.items.groceries.holder == "hero" and not groceries_at_checkout()
+
+
+func _leave_with_groceries(witness: String) -> bool:
+	if not groceries_at_checkout():
+		return false
+	_move_item("groceries", "store", "hero", "inventory", "taken_unpaid")
+	if witness == STORE_WITNESS and population.people.has(witness):
+		var event := population.observe("shop_unpaid_goods", "store", _now(), [witness], {"item": "groceries", "price": int(ITEMS.groceries.buy)})
+		state.groceries_seen = {"by": witness, "event": event}
+		last_line = "Продавец заметил пакет. Оплата в кассу не поступила."
+	else:
+		last_line = "Пакет остался в сумке. Чека нет."
+	return true
+
+
 func _sell_goods(place: String, id: String) -> bool:
 	if not ITEMS.has(id) or not ITEMS[id].has("sell") or state.items[id].holder != "hero":
 		return false
-	if place != ITEMS[id].window or state.items[id].owner != "hero" or not has_transport():
+	var can_transfer: bool = state.items[id].owner == "hero" or (id == "groceries" and state.items[id].status == "taken_unpaid")
+	if place != ITEMS[id].window or not can_transfer or not has_transport():
 		return false
 	var recipient := "pawnshop" if place == "clothing" else "receiving"
 	var price := int(ITEMS[id].sell)

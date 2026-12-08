@@ -34,12 +34,16 @@ func run() -> void:
 	sessions=venue.sessions
 	var ledger = venue.schedule.ledger
 	ledger.transfer("jobs","hero",20000,"qa_funding")
-	check(sessions.plans.size()==58,"58 designated activities")
 	var counts := {}
 	var all_places:Array=JSON.parse_string(FileAccess.get_file_as_string("res://world/data/author_leisure_places.json")).places
-	var original_kinds: Array=["nightclub","karaoke","adult_cabaret","concert","music","casino","slots","fishing_pier","fishing","gym","fitness","outdoor_gym","cafe","diner","eatery","restaurant","tea","sauna","swimming","relax","board_game","chess","checkers","puzzle","table_hockey","table_tennis","billiards","craft","pottery","glass_art","printmaking","floristry","workshop_game","mural","beach_art"]
-	for record:Dictionary in all_places:
-		check(record.kind in original_kinds or sessions.plans.has(record.id),"authored play at "+str(record.id))
+	var separately_managed := ["nightclub", "casino", "slots", "adult_cabaret"]
+	var expected := 0
+	for record: Dictionary in all_places:
+		if record.kind in separately_managed:
+			continue
+		expected += 1
+		check(sessions.plans.has(record.id), "authored play at " + str(record.id))
+	check(sessions.plans.size() == expected, "Every other address has a physical activity plan")
 	for id:String in sessions.plans:
 		var plan:Dictionary=sessions.plans[id]
 		var mode:String=plan.mechanic
@@ -83,6 +87,29 @@ func run() -> void:
 			var answer:=int(plan.get("answer",0))
 			game.friday.absolute_minute+=.2+3.8*answer
 			go(answer if mode=="observe" else 0);sessions.act()
+		elif mode in ["table", "craft"]:
+			if mode == "craft":
+				go((int(plan.answers[0]) + 1) % 3)
+				sessions.act()
+				check(int(sessions.state.session.step) == 0, "Wrong tool does not advance " + id)
+			for slot in plan.answers:
+				game.friday.absolute_minute += 1
+				go(int(slot)); sessions.act()
+		elif mode == "bath":
+			go(2); sessions.act()
+			check(not sessions.state.session.is_empty(), "Bench alone does not end a bath " + id)
+			for slot in [0, 1, 2]:
+				game.friday.absolute_minute += 1
+				go(slot); sessions.act()
+		elif mode == "lift":
+			go(2); sessions.act()
+			check(int(sessions.state.session.get("weight", -1)) == 2, "Chooses a real work station " + id)
+			go(0); sessions.act()
+			check(int(sessions.state.session.step) == 0, "Nearby station does not count for the chosen weight " + id)
+			for step in range(3):
+				var angle := PI - asin(sessions._lift_target(step, 2) * 2.0 - 1.0) + step * TAU
+				game.friday.absolute_minute = float(sessions.state.session.start) + angle / 1.38
+				go(2); sessions.act()
 		else:
 			for step in 3:
 				game.friday.absolute_minute+=1
@@ -90,7 +117,8 @@ func run() -> void:
 				sessions.act()
 		check(game.panel=="venue_result" and sessions.state.session.is_empty(),"completed "+id)
 		check(sessions.state.records.get(id,{}).get("plays",0)==1,"saved score "+id)
-		if mode in ["scope","observe","course","cinema"]:check(sessions.state.records[id].last_score>0,"positive result "+id)
+		if mode in ["scope","observe","course","cinema","table","craft","bath","lift"]:
+			check(sessions.state.records[id].last_score > 0, "positive result "+id)
 		var staff:String=venue.schedule.data.orders[ticket].staff
 		var history:Array=game.dinner.state.region_memories.get(staff,[])
 		var last_event:Dictionary=game.dinner.state.region_events.back()

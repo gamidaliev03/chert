@@ -6,11 +6,13 @@ const PINE := preload("res://art/canon_grove/pine.tscn")
 const BANK := preload("res://world/riverback.gd")
 const POSTER := preload("res://world/textures/radio-brod.webp")
 const HORSE := preload("res://world/textures/brewery-horse.webp")
-const RAINDROP_COUNT := 108
+const RAINDROP_COUNT := 192
 
 var precipitation: MultiMeshInstance3D
 var neon: OmniLight3D
 var nighttime := false
+var _last_precipitation := -1.0
+var _last_snow := false
 
 
 func _ready() -> void:
@@ -22,10 +24,16 @@ func _ready() -> void:
 	_make_rain()
 
 
-func weather(at: Vector3, raining: bool, snow := false) -> void:
-	precipitation.visible = raining
-	if raining:
+func weather(at: Vector3, amount: float, snow := false) -> void:
+	if amount != _last_precipitation or snow != _last_snow:
+		_last_precipitation = amount
+		_last_snow = snow
+		var count := roundi(RAINDROP_COUNT * amount)
+		precipitation.multimesh.visible_instance_count = count
+		precipitation.visible = count > 0
+		precipitation.material_override.set_shader_parameter("intensity", amount)
 		precipitation.material_override.set_shader_parameter("snow", float(snow))
+	if precipitation.visible:
 		precipitation.position = Vector3(roundf(at.x), at.y, roundf(at.z))
 
 
@@ -99,7 +107,7 @@ func _poster(at: Vector3, size: Vector2, on: Node3D = null, poster: Texture2D = 
 
 func _make_rain() -> void:
 	var strand := BoxMesh.new()
-	strand.size = Vector3(0.012, 0.31, 0.014)
+	strand.size = Vector3(0.014, 0.31, 0.014)
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.mesh = strand
@@ -115,6 +123,7 @@ func _make_rain() -> void:
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
 uniform float snow = 0.0;
+uniform float intensity = 0.0;
 void vertex() {
 	VERTEX *= mix(vec3(1.),vec3(3.,.13,3.),snow);
 	float height = MODEL_MATRIX[3].y;
@@ -122,8 +131,9 @@ void vertex() {
 	VERTEX.x += VERTEX.y * 0.19 + snow*.32*sin(TIME+MODEL_MATRIX[3].z);
 }
 void fragment() {
-	ALBEDO = mix(vec3(0.61, 0.67, 0.70),vec3(.88,.91,.95),snow);
-	ALPHA = 0.55;
+	ALBEDO = mix(vec3(0.55, 0.65, 0.73),vec3(.88,.91,.95),snow);
+	float camera_fade = smoothstep(0.8, 2.8, length(VERTEX));
+	ALPHA = mix(0.15, 0.62, intensity) * camera_fade;
 }
 """
 	var material := ShaderMaterial.new()

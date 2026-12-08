@@ -225,10 +225,43 @@ func interact(key: String) -> bool:
 		options.push_front(["Получить оплату",_step.bind(town,"pay")])
 	else:
 		line = "Пока ждём. " + str(marker().name) + "."
-	if town == "brod" and Rules.is_open(town,now):
-		options.insert(options.size()-1,["Покупка и ремонт машин",game.motor_pool.panel.bind(game)])
+	if Rules.is_open(town, now):
+		var contacts = story.street_people.contacts
+		var worker_id := town + ".200"
+		var first: bool = contacts.introduce(worker_id, key, now)
+		if first or contacts.heard_trouble(worker_id, now):
+			line = contacts.visit_line(worker_id, first, now) + " " + line
+		if first:
+			line += " " + str(contacts.local_line(town))
+			story.campaign.apply("meet", worker_id)
+			game._save()
+		if contacts.can_request(town):
+			var destination: String = contacts.recommendation_from(town)
+			options.insert(options.size() - 1, ["Попросить рекомендацию · %s" % story.population.records[destination].name,
+				_recommend.bind(town)])
+		if town == "brod":
+			options.insert(options.size()-1,["Покупка и ремонт машин",game.motor_pool.panel.bind(game)])
 	game._open("employer",str(data.title),title,line,options)
 	return true
+
+
+func _recommend(town: String) -> void:
+	var now := int(story.absolute_minute)
+	if nearest() != PREFIX + town or not Rules.is_open(town, now):
+		return
+	var recommendation: Dictionary = story.street_people.contacts.recommend(town, now)
+	if recommendation.is_empty():
+		return
+	var destination := str(recommendation.destination)
+	var person := str(story.population.current_profile(str(recommendation.to)).name)
+	var line := "Созвонились. На другой проходной тебя ждёт %s. Адрес — %s. У отправления выбери согласованное место в рейсе." % [
+		person, str(Rules.DATA[destination].title),
+	]
+	if not recommendation.endorsed:
+		line = "Созвонились с проходной. О твоей истории там теперь знают, с рекомендацией и местом не помогу."
+	game._open("work_recommendation", str(Rules.DATA[town].title), str(story.population.current_profile(town + ".200").name),
+		line, [["Отойти", game._close]])
+	game._save()
 
 
 func _step(town: String, stage: String) -> void:

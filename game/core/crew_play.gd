@@ -131,6 +131,7 @@ func update(delta: float) -> void:
 			return
 		partner = game._actor("mikhail", world, spawn, PI)
 		partner.set_meta("resident_id", PARTNER)
+		partner.call("set_person_solid", true)
 	if stage != "travel":
 		return
 	if _passenger(delta):
@@ -155,14 +156,14 @@ func update(delta: float) -> void:
 	var movement := partner.position.move_toward(step, minf(4.9 * delta, 0.74))
 	if Reach.clear(game.get_world_3d(), partner.position, movement):
 		var direction := movement - partner.position
-		partner.position = movement
+		partner.call("step_on_foot", movement, 4.9 * delta)
 		if direction.length_squared() > 0.001:
 			partner.rotation.y = atan2(-direction.x, -direction.z)
 		partner.call("pose", 4.9, false, delta)
 		last_update += delta
 		if last_update >= 0.15:
 			last_update = 0.0
-			job.state.partner_at = [movement.x, movement.y, movement.z]
+			job.state.partner_at = [partner.position.x, partner.position.y, partner.position.z]
 			job.state.partner_path = trail.map(func(point: Vector3) -> Array: return [point.x, point.y, point.z])
 
 
@@ -184,6 +185,7 @@ func _passenger(delta: float) -> bool:
 	if not is_instance_valid(vehicle):
 		job.state.erase("passenger_car")
 		return false
+	partner.call("set_person_solid", false)
 	partner.global_transform = vehicle.passenger_seat()
 	partner.call("pose", 0.0, true, delta)
 	if game.driving and game.car == vehicle:
@@ -192,6 +194,7 @@ func _passenger(delta: float) -> bool:
 	if not exit.is_finite():
 		return true
 	partner.global_position = exit
+	partner.call("set_person_solid", true)
 	job.state.partner_at = [exit.x, exit.y, exit.z]
 	job.state.erase("passenger_car")
 	previous = Vector3.INF

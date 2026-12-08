@@ -103,6 +103,7 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 	state.get_or_add("region_events", [])
 	state.get_or_add("region_memories", {})
 	state.get_or_add("gossip_contacts", {})
+	state.get_or_add("resident_meetings", {})
 	for index in range(ATLAS.size()):
 		_generate_location(ATLAS[index], index)
 	for entry in FOREST:
@@ -190,7 +191,8 @@ func observe(kind: String, place: String, minute: int, observers: Array, details
 func share(speaker: String, listener: String, minute: int, event := -1) -> bool:
 	if speaker == listener or not people.has(speaker) or not people.has(listener):
 		return false
-	if not people[speaker].acquaintances.has(listener) and not people[listener].acquaintances.has(speaker):
+	if (not met_between(speaker, listener) and not people[speaker].acquaintances.has(listener)
+		and not people[listener].acquaintances.has(speaker)):
 		return false
 	var contact_id := "%s/%s" % [speaker, listener]
 	if minute - int(state.gossip_contacts.get(contact_id, -61)) < 60:
@@ -208,6 +210,25 @@ func share(speaker: String, listener: String, minute: int, event := -1) -> bool:
 			state.gossip_contacts[contact_id] = minute
 			return true
 	return false
+
+
+func record_meeting(first: String, second: String, place: String, minute: int, channel := "street") -> bool:
+	if first == second or not people.has(first) or not people.has(second) or place.is_empty():
+		return false
+	var key := _meeting_key(first, second)
+	if state.resident_meetings.has(key):
+		return false
+	state.resident_meetings[key] = {"first": first, "second": second, "place": place,
+		"minute": minute, "channel": channel}
+	return true
+
+
+func met_between(first: String, second: String) -> bool:
+	return state.resident_meetings.has(_meeting_key(first, second))
+
+
+func _meeting_key(first: String, second: String) -> String:
+	return "%s/%s" % [first, second] if first < second else "%s/%s" % [second, first]
 
 func _generate_location(row: Array, index: int) -> void:
 	var rng := RandomNumberGenerator.new()

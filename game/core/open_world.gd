@@ -14,6 +14,9 @@ const Atlas := preload("res://world/region_atlas.gd")
 const MapView := preload("res://ui/atlas.gd")
 const BrodMap := preload("res://ui/brod_map.gd")
 const EmployerJobs := preload("res://core/employer_jobs.gd")
+const RegionalErrands := preload("res://core/resident_notices.gd")
+const RotorPlay := preload("res://core/rotor_play.gd")
+const FactoryFreight := preload("res://core/factory_freight.gd")
 const CrewPlay := preload("res://core/crew_play.gd")
 const ConflictPlay := preload("res://core/conflict_play.gd")
 const RegionalMissions := preload("res://sim/regional_missions.gd")
@@ -36,6 +39,9 @@ const PLACES := {
 	"precinct": ["Дежурная часть", Vector3(25.0, 0, 106.0)],
 	"casino": ["Золотая рыбка", Vector3(-12.0, 0, 97.1)],
 	"river_camp": ["Палатка у реки", Vector3(28.0, 0, -15.0)],
+	"brewery_brod": ["Пивоварня у товарной станции", Vector3.INF],
+	"brewery_plyos": ["Варка на перевале", Vector3.INF],
+	"brewery_yar": ["Речной розлив", Vector3.INF],
 	"brewery_west": ["Западная пивоварня", Vector3.INF],
 	"brewery_east": ["Восточная пивоварня", Vector3.INF],
 	"kunis_hall": ["Мэрия Куниса", Vector3.INF],
@@ -66,13 +72,22 @@ const BROD_MAP := {
 var game
 var friday
 var regions: Regions
+const Lavatory := preload("res://core/station_lavatory.gd")
+var lavatory: Lavatory
+var malls: MallPlay
+const MallPlay := preload("res://core/mall_play.gd")
 var actions: Actions
 var leisure: Leisure
+const MayorStreet := preload("res://core/mayor_street.gd")
+var mayor_street: MayorStreet
 var mayor: Mayor
 var property: PropertyPlay
 const RegionalTrade := preload("res://core/regional_trade.gd")
 var trade: RegionalTrade
 var employer_jobs: EmployerJobs
+var errands: RegionalErrands
+var rotor: RotorPlay
+var freight: FactoryFreight
 var crew: CrewPlay
 var conflict: ConflictPlay
 var missions: RegionalMissions
@@ -83,10 +98,8 @@ var state: Dictionary
 var shared: Dictionary
 var tick := 0.0
 var location := ""
-var searching: Node3D
-var search_clock := 0.0
-var search_id := ""
-var search_status := ""
+const CreditorPursuit := preload("res://core/creditor_pursuit.gd")
+var pursuit: CreditorPursuit
 var roadside: Roadside
 var lost: LostEffects
 var home_resident: HomeResident
@@ -123,8 +136,10 @@ func setup(existing_landscape: Regions = null) -> void:
 	home_resident = HomeResident.new(game, friday.population)
 	venues = VenuePlay.new(game, self)
 	employer_jobs = EmployerJobs.new(self)
+	errands = RegionalErrands.new(self)
 	trade = RegionalTrade.new(self)
 	property = PropertyPlay.new(self)
+	pursuit = CreditorPursuit.new(self)
 	crew = CrewPlay.new(self)
 	conflict = friday.conflict
 	conflict.district = self
@@ -135,9 +150,19 @@ func setup(existing_landscape: Regions = null) -> void:
 	taxi = Taxi.new(self)
 	if ResourceLoader.exists("res://core/regional_transport.gd"):
 		transport = load("res://core/regional_transport.gd").new(self, game, lost)
+	rotor = RotorPlay.new(self)
+	malls = MallPlay.new(self)
+	actions.set_shop(self)
+	freight = FactoryFreight.new(self)
+	mayor_street = MayorStreet.new(self)
+	lavatory = Lavatory.new(self)
 
 
 func _exit_tree() -> void:
+	if malls != null:
+		malls.dispose()
+	if errands != null:
+		errands.dispose()
 	if lost != null:
 		lost.dispose()
 	if trade != null:
@@ -153,9 +178,16 @@ func _exit_tree() -> void:
 
 
 func update(delta: float) -> void:
+	mayor_street.update(delta)
+	malls.update(delta)
 	roadside.update(delta)
 	if friday.street_people != null:
 		friday.street_people.advance(delta, regions)
+	actions.shop.update()
+	errands.update(delta)
+	rotor.update(delta)
+	mayor.produce(int(friday.absolute_minute))
+	freight.update(delta)
 	mayor.advance(delta, DisplayServer.window_is_focused())
 	leisure.advance(delta)
 	if transport != null:
@@ -166,7 +198,10 @@ func update(delta: float) -> void:
 	tick += delta
 	if tick < 0.15:
 		return
+	var elapsed := tick
 	tick = 0.0
+	lavatory.update()
+	pursuit.update(elapsed)
 	home_resident.update(game, friday, regions)
 	employer_jobs.update()
 	trade.update()
@@ -181,15 +216,16 @@ func update(delta: float) -> void:
 	venues.update()
 	_update_house()
 	_run_task()
-	_run_search()
 	_mark_expired_promises()
 
 
 func in_transit() -> bool:
-	return (transport != null and transport.riding()) or (taxi != null and taxi.riding())
+	return (transport != null and transport.riding()) or (taxi != null and taxi.riding()) or (freight != null and freight.riding())
 
 
 func spot() -> String:
+	if freight.riding():
+		return freight.spot()
 	if conflict.active():
 		return "street_conflict"
 	if taxi.riding():
@@ -200,6 +236,21 @@ func spot() -> String:
 		return "fishing"
 	if not friday.room.is_empty() or game.driving:
 		return ""
+	var wc := lavatory.spot()
+	if not wc.is_empty():
+		return wc
+	var shipment := freight.spot()
+	if not shipment.is_empty():
+		return shipment
+	var shopping := malls.spot()
+	if shopping != "":
+		return shopping
+	var helipad := rotor.spot()
+	if not helipad.is_empty():
+		return helipad
+	var creditor := pursuit.nearby()
+	if not creditor.is_empty():
+		return creditor
 	if lost.near_can():
 		return "yard_cat_can"
 	if taxi.at_pickup():
@@ -225,6 +276,9 @@ func spot() -> String:
 	var work_spot := regions.lipki_garden_spot(&"WorkSpot")
 	if at.distance_squared_to(work_spot) < 2.25 and Reach.clear(game.get_world_3d(), at, work_spot):
 		return "lipki_water_beds"
+	var errand := errands.spot(at)
+	if not errand.is_empty():
+		return errand
 	var best := 2.4
 	var selected := ""
 	for id: String in PLACES:
@@ -261,6 +315,18 @@ func point(id: String) -> Vector3:
 
 
 func prompt(id: String) -> String:
+	if id.begins_with(Lavatory.PREFIX):
+		return "E · Кассир привокзального туалета"
+	if id.begins_with(FactoryFreight.PREFIX):
+		return freight.prompt(id)
+	if id.begins_with(MallPlay.PREFIX):
+		return malls.prompt(id)
+	if id.begins_with(RotorPlay.PREFIX):
+		return rotor.prompt(id)
+	if id.begins_with("creditor_meeting:"):
+		return "E · Поговорить о долге"
+	if id.begins_with(RegionalErrands.PREFIX):
+		return errands.prompt(id)
 	if id.begins_with(Roadside.PREFIX):
 		return roadside.prompt(id)
 	if id.begins_with("retail/"):
@@ -305,6 +371,29 @@ func prompt(id: String) -> String:
 
 
 func marker() -> Dictionary:
+	var refusal: Dictionary = state.get("refusal_pin",{})
+	if not refusal.is_empty():
+		var target := refusal_point(str(refusal.town),str(refusal.site))
+		if target.is_finite():
+			return {"name":str(refusal.title),"at":target}
+	var shopping := malls.marker() if malls != null else {}
+	if not shopping.is_empty():
+		return shopping
+	var aircraft := rotor.marker()
+	if not aircraft.is_empty():
+		return aircraft
+	var shipment := freight.marker()
+	if not shipment.is_empty():
+		return shipment
+	if str(errands.rules.data.tracked).begins_with(RegionalErrands.NOTICE_PREFIX):
+		var notice := errands.marker()
+		if not notice.is_empty():
+			return notice
+	var selected: String = state.get("map_venue", "")
+	if venues.records.has(selected):
+		var entrance := venues.address(selected)
+		if entrance.is_finite():
+			return {"name": str(venues.records[selected].name), "at": entrance}
 	var retail := trade.marker()
 	if not retail.is_empty():
 		return retail
@@ -332,6 +421,9 @@ func marker() -> Dictionary:
 	var crew_stop := crew.marker()
 	if not crew_stop.is_empty():
 		return crew_stop
+	var errand := errands.marker()
+	if not errand.is_empty():
+		return errand
 	var pin := str(state.get("brod_destination", ""))
 	if BROD_MAP.has(pin):
 		var at := _address_point(pin)
@@ -393,6 +485,21 @@ func track_creditor_home(person: String) -> void:
 
 
 func interact(id: String) -> bool:
+	if id.begins_with(Lavatory.PREFIX):
+		return lavatory.panel(id)
+	if id.begins_with(FactoryFreight.PREFIX):
+		return freight.interact(id)
+	if id.begins_with(MallPlay.PREFIX):
+		return malls.interact(id)
+	if id == "precinct" and malls.report():
+		return true
+	if id.begins_with(RotorPlay.PREFIX):
+		return rotor.interact(id)
+	if id.begins_with("creditor_meeting:") and pursuit.nearby() == id:
+		pursuit.talk(id.trim_prefix("creditor_meeting:"))
+		return true
+	if id.begins_with(RegionalErrands.PREFIX):
+		return errands.interact(id)
 	if id.begins_with(Roadside.PREFIX):
 		return roadside.panel(id)
 	if id.begins_with("retail/"):
@@ -436,7 +543,7 @@ func interact(id: String) -> bool:
 			_guest_sleep()
 		"guest_meal":
 			_guest_eat()
-		"brewery_west", "brewery_east":
+		"brewery_west", "brewery_east", "brewery_brod", "brewery_plyos", "brewery_yar":
 			_brewery(id)
 		"kunis_hall":
 			_mayor()
@@ -460,6 +567,10 @@ func mission_panel(id: String) -> bool:
 	var info := missions.panel(id)
 	if info.is_empty():
 		return false
+	if id == "family":
+		game.sound.speak("family_terms")
+	elif id == "apartment" and int(missions.state.get("mother_paid",0)) > 0 and not missions.state.get("family_refunded", false):
+		game.sound.speak("family_bill")
 	var rows: Array = []
 	for entry: Array in info.options:
 		rows.append([entry[0], _mission_action.bind(id, entry[1])])
@@ -469,10 +580,20 @@ func mission_panel(id: String) -> bool:
 
 
 func _mission_action(id: String, verb: String) -> void:
+	if verb == "ask_family":
+		mission_panel("family")
+		return
 	if missions.act(id, verb):
+		friday.phone.advance(int(friday.absolute_minute))
+		if verb == "repair_washer":
+			game.sound.speak("family_washer")
+		elif verb == "refund_mother":
+			game.sound.speak("family_paid")
 		game.hud.message(missions.last_line)
 		game._save()
 		game._close()
+	elif not missions.last_line.is_empty():
+		game.hud.message(missions.last_line)
 
 
 func _lipki_garden() -> void:
@@ -853,38 +974,15 @@ func _guest_sleep() -> void:
 
 
 func _brewery(id: String) -> void:
-	var key := "old_brewery" if id == "brewery_west" else "pier_brewery"
-	mayor.visit_brewery(key)
-	mayor.verify_brewery(key)
-	game._open("brewery", "ПУЗЫРЧАТЫЙ КОНЬ", str(PLACES[id][0]),
-		"За воротами грузят ящики для алкомаркетов Куниса. Машины идут по разным маршрутам.",
-		[["Отойти от ворот", game._close]])
-	game._save()
+	preload("res://core/kunis_succession.gd").brewery(self, id)
 
 
 func _mayor() -> void:
-	var response := mayor.offer()
-	var rows := [["Уйти", game._close]]
-	if response.phase == "open":
-		rows.insert(0, ["Принять сделку", _mayor_choice.bind("accept")])
-	elif response.phase == "accepted":
-		rows.insert(0, ["Сдать бумаги и оставить мэра с его сделкой", _mayor_choice.bind("betray")])
-		rows.insert(0, ["Выполнить обещание", _mayor_choice.bind("honor")])
-	var line:=str(response.line)
-	if response.phase=="waiting":
-		line+="\nВ журнале посещений %d из двух пивоварен. Для предложения требуется 50 активных часов в игре. Осталось %.1f ч." % [response.visited.size(),float(response.needed_seconds)/3600.0]
-	elif response.phase=="accepted":
-		line+="\nСверено на местах договоров: %d/2." % response.filed.size()
-		if not response.local_ready:
-			line+=" Сначала местные должны запомнить два разных поступка, передать одну историю трём кругам и лично отказать тебе в долг."
-	game._open("mayor", "МЭРИЯ КУНИСА", "Мэр", line, rows)
+	preload("res://core/kunis_succession.gd").panel(self)
 
 
-func _mayor_choice(choice: String) -> void:
-	var changed: bool = mayor.accept_deal() if choice == "accept" else mayor.resolve(choice)
-	game.hud.message("Разговор записан в Чёртофон." if changed else "Мэр ещё не готов к этому разговору.")
-	game._save()
-	_mayor()
+func _mayor_action(choice: String) -> void:
+	preload("res://core/kunis_succession.gd").action(self, choice)
 
 
 func _liquor() -> void:
@@ -916,60 +1014,29 @@ func _discharge() -> void:
 	game._save()
 
 
-func _run_search() -> void:
-	var plans: Array[Dictionary] = friday.phone.searches()
-	var plan: Dictionary = {}
-	for candidate in plans:
-		if candidate.get("phase") in ["en_route", "checking"] and not str(candidate.get("place", "")).is_empty():
-			plan = candidate
-			break
-	if plan.is_empty():
-		if is_instance_valid(searching):
-			searching.queue_free()
-		searching = null
-		search_status = ""
-		return
-	var name := str(plan.get("creditor", ""))
-	var place: String = plan.place
-	var place_at := _address_point(place)
-	if not place_at.is_finite():
-		return
-	var resident: Dictionary = friday.population.people.get(name, {})
-	var origin := regions.home(str(resident.get("home_id", "")))
-	if not origin.is_finite():
-		origin = _address_point(str({"olya": "club", "tolya": "office", "lida": "do_poluchki"}.get(name, "taxi_stand")))
-	var elapsed := float(friday.absolute_minute) - float(plan.get("started", friday.absolute_minute))
-	var progress := clampf(elapsed / 25.0, 0.0, 1.0)
-	var drift := Vector3(sin(float(friday.absolute_minute) * 0.18), 0, cos(float(friday.absolute_minute) * 0.18)) * 3.2
-	var goal := origin.lerp(place_at + drift, progress)
-	goal.y = regions.height_at(goal.x, goal.z)
-	if not is_instance_valid(searching) or search_id != name:
-		if is_instance_valid(searching):
-			searching.queue_free()
-		search_id = name
-		searching = game._actor("olya" if name == "olya" else "mikhail", regions, goal, 0)
-		search_clock = 0.0
-	var seen_at: Vector3 = game.player.position
-	var travel := goal - searching.position
-	searching.position = searching.position.move_toward(goal, 0.42)
-	if travel.length_squared() > 0.08:
-		searching.rotation.y = lerp_angle(searching.rotation.y, atan2(-travel.x, -travel.z), 0.55)
-	searching.call("pose", 2.4, false, 0.15)
-	var from := searching.position + Vector3.UP * 1.55
-	var target := seen_at + Vector3.UP * (0.90 if game.player.crouched else 1.48)
-	var ray := PhysicsRayQueryParameters3D.create(from, target, 1)
-	var clear: bool = game.get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
-	var light := clampf(sin((float(game.minutes) / 60.0 - 6.0) * TAU / 24.0) + 0.38, 0.1, 1.0)
-	var result := Perception.evaluate(from, -searching.basis.z, target, -game.player.visual.basis.z,
-		light, clear, game.player.crouched, true, search_clock)
-	search_clock = 0.0 if result == "hidden" else search_clock + 0.15
-	if result != search_status:
-		search_status = result
-		if result != "hidden":
-			game.hud.message("Кредитор узнал тебя." if result == "recognized" else "Кредитор заметил движение.")
-		if result == "recognized":
-			friday.phone.remember_where(name, place, name, "last_seen")
+func refusal_point(town: String, site: String) -> Vector3:
+	if site == "toilet":
+		return point("wc_"+town)
+	if site == "mayor_office":
+		return point("kunis_hall")
+	if site == "old_brewery" or site == "pier_brewery":
+		return point("brewery_west" if site == "old_brewery" else "brewery_east")
+	if site.begins_with("mall_") or venues.records.has(site) or town == "brod":
+		return _address_point(site)
+	if site == "club" and town == "bereg":
+		return point("club_bereg")
+	return Vector3.INF
 
+func track_refusal(town: String, site: String, title: String) -> void:
+	if refusal_point(town,site).is_finite():
+		state.refusal_pin={"town":town,"site":site,"title":title}
+	game._save()
+	game._close()
+
+func clear_refusal() -> void:
+	state.erase("refusal_pin")
+	game._save()
+	map()
 
 func _address_point(address: String) -> Vector3:
 	match address:
@@ -1014,6 +1081,7 @@ func brod_map(wider := false) -> void:
 func _track_brod_destination(id: String) -> void:
 	if BROD_MAP.has(id):
 		state.erase("night_destination")
+		state.erase("map_venue")
 		state.brod_destination = id
 		game._close()
 		game._save()
@@ -1040,16 +1108,15 @@ func kunis_directory(page := 0) -> void:
 
 func _track_night(id: String) -> void:
 	state.erase("brod_destination")
+	state.erase("map_venue")
 	state.night_destination = id
 	game._close()
 	game._save()
 
 
 func map(creditors := false, roads := false) -> void:
-	var red_ids := {}
-	var reputation := Reputation.new(shared)
-	for entry: Dictionary in reputation.map():
-		red_ids[entry.id] = entry.status == "red"
+	var reputation := friday.campaign.reputation as Reputation
+	var marks := {} if creditors else reputation.atlas_marks()
 	var labels := []
 	var debts := []
 	if creditors:
@@ -1066,10 +1133,136 @@ func map(creditors := false, roads := false) -> void:
 				labels.append("%d  %s" % [debts.size(), summary])
 			else:
 				labels.append(summary + " · без записанного адреса")
-	var caption := String("\n").join(labels) if creditors else "Бирюзовое кольцо — ты. Красные отметки — места, где требуют предоплату. Нажми на поселение."
+	var caption := String("\n").join(labels) if creditors else MapView.LEGEND
 	if creditors and caption.is_empty():
 		caption = "Сейчас открытых долгов нет."
 	var choices := [["В телефон", game._phone], ["Скрыть дороги" if roads else "Показать проезды и переправы", map.bind(creditors, not roads)]]
-	game._open("atlas", "ЧЁРТОФОН", "Кому должен" if creditors else "Карта региона", caption, choices)
+	if not creditors:
+		choices.append(["Куда сходить · заведения", recreation_map])
+		choices.append(["ТРЦ «Пузырчатый конь»", malls.directory])
+		choices.append(["Дела жителей на карте", errands_map])
+		if state.has("refusal_pin"):
+			choices.append(["Снять метку отказа",clear_refusal])
+		if state.has("map_venue"):
+			choices.append(["Снять метку заведения", _clear_venue])
+	game._open("atlas", "ЧЁРТОФОН", "Кому должен" if creditors else reputation.atlas_title(), caption, choices)
 	var at: Vector3 = game.player.position if friday.room.is_empty() else friday.rooms.door(friday.room)
-	game.hud.add_panel_content(MapView.new(regions.map_data(), red_ids, debts, game._reputation_places, Atlas.normalized(Vector2(at.x, at.z)), roads))
+	game.hud.add_panel_content(MapView.new(regions.map_data(), marks, debts, game._reputation_places, Atlas.normalized(Vector2(at.x, at.z)), roads))
+
+func recreation_map() -> void:
+	var at: Vector3 = game.player.position if friday.room.is_empty() else friday.rooms.door(friday.room)
+	var local := regions.settlement_at(at)
+	var choices := [["Рядом со мной", recreation_list.bind(local)], ["К карте региона", map]]
+	game._open("recreation_map", "ЧЁРТОФОН  ·  ДОСУГ", "Куда сходить", "Выбери город или село на карте, чтобы увидеть занятия, часы работы и цену входа.", choices)
+	game.hud.add_panel_content(MapView.new(regions.map_data(), {}, [], recreation_list, Atlas.normalized(Vector2(at.x, at.z)), true))
+
+
+func recreation_list(town: String, page := 0) -> void:
+	var entries := []
+	for id: String in venues.records:
+		var place: Dictionary = venues.records[id]
+		if str(place.settlement_id) == town:
+			entries.append(id)
+	var rows := []
+	for id: String in entries.slice(page * 6, page * 6 + 6):
+		var info: Dictionary = venues.schedule.description(id, int(friday.absolute_minute))
+		rows.append(["%s · %s" % [info.name, info.hours], recreation_card.bind(id, page)])
+	if page * 6 + 6 < entries.size():
+		rows.append(["Дальше", recreation_list.bind(town, page + 1)])
+	if page > 0:
+		rows.append(["Назад", recreation_list.bind(town, page - 1)])
+	rows.append(["Выбрать поселение", recreation_map])
+	var name := str(friday.population.records.get(town, {}).get("name", "Окрестности"))
+	game._open("recreation_list", "ДОСУГ", name, "Заведения и площадки", rows)
+
+
+func recreation_card(id: String, page: int) -> void:
+	var place: Dictionary = venues.records[id]
+	var minute := int(friday.absolute_minute)
+	var info: Dictionary = venues.schedule.description(id, minute)
+	var entrance := venues.address(id)
+	var body := "%s\n%s · %s\nВход %d ₽" % [str(place.player_activity), "Открыто" if venues.schedule.is_open(id, minute) else "Закрыто", info.hours, int(venues.schedule.quote(id, "entry", minute).price)]
+	var rows := []
+	if entrance.is_finite():
+		rows.append(["Отметить вход", _pin_venue.bind(id)])
+	rows.append(["К заведениям", recreation_list.bind(str(place.settlement_id), page)])
+	game._open("recreation_card", "ДОСУГ", str(place.name), body, rows)
+
+
+func _pin_venue(id: String) -> void:
+	state.map_venue = id
+	game._close()
+	game._save()
+
+
+func _clear_venue() -> void:
+	state.erase("map_venue")
+	game._save()
+	map()
+
+
+func errands_map() -> void:
+	var rows := []
+	var points := []
+	for pin: Dictionary in errands.pins():
+		if pin.status == "resolved" or str(pin.id).begins_with(RegionalErrands.NOTICE_PREFIX):
+			continue
+		var at: Vector3 = pin.at
+		points.append({"uv": Atlas.normalized(Vector2(at.x, at.z))})
+		var town := str(friday.population.records.get(pin.town, {}).get("name", pin.town))
+		rows.append(["%d. %s · %s" % [points.size(), town, pin.title], _select_errand.bind(str(pin.id))])
+	if rotor.pad_at.is_finite():
+		points.append({"uv": Atlas.normalized(Vector2(rotor.pad_at.x, rotor.pad_at.z))})
+		rows.append(["%d. Плёс · Вертолётная площадка «Маяк»" % points.size(), rotor.track])
+	rows.append(["Доска объявлений", _notices_map.bind(0)])
+	rows.append(["К карте региона", map])
+	game._open("errand_atlas", "ЧЁРТОФОН", "Дела жителей", "Выбери дело. Метка покажет, где сейчас нужен герой.", rows)
+	var here: Vector3 = game.player.position if friday.room.is_empty() else friday.rooms.door(friday.room)
+	game.hud.add_panel_content(MapView.new(regions.map_data(), {}, points, Callable(), Atlas.normalized(Vector2(here.x, here.z)), true, Color("#ffca78")))
+
+
+func _notices_map(page: int) -> void:
+	var here: Vector3 = game.player.position if friday.room.is_empty() else friday.rooms.door(friday.room)
+	var town := regions.settlement_at(here)
+	var entries := errands.pins().filter(func(pin: Dictionary) -> bool:
+		return str(pin.id).begins_with(RegionalErrands.NOTICE_PREFIX) and pin.status != "resolved")
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if (a.status == "offer") != (b.status == "offer"):
+			return a.status != "offer"
+		if (a.town == town) != (b.town == town):
+			return a.town == town
+		return a.id < b.id)
+	const PAGE_SIZE := 6
+	var page_end := mini(entries.size(), (page + 1) * PAGE_SIZE)
+	var rows := []
+	var points := []
+	for pin: Dictionary in entries.slice(page * PAGE_SIZE, page_end):
+		var at: Vector3 = pin.at
+		var name := str(friday.population.records[pin.town].name)
+		points.append({"uv": Atlas.normalized(Vector2(at.x, at.z))})
+		rows.append(["%d. %s · %s" % [points.size(), name, pin.title], _notice_card.bind(str(pin.id), page)])
+	if page > 0:
+		rows.append(["Предыдущие объявления", _notices_map.bind(page - 1)])
+	if page_end < entries.size():
+		rows.append(["Следующие объявления", _notices_map.bind(page + 1)])
+	rows.append(["К делам жителей", errands_map])
+	var line := "Поручение подтверждает заказчик у указанного адреса." if not entries.is_empty() else "Сегодня новых поручений нет."
+	game._open("notice_board", "ДЕЛА ЖИТЕЛЕЙ", "Доска объявлений", line, rows)
+	game.hud.add_panel_content(MapView.new(regions.map_data(), {}, points, Callable(), Atlas.normalized(Vector2(here.x, here.z)), true, Color("#ffca78")))
+
+
+func _notice_card(id: String, page: int) -> void:
+	var info: Dictionary = errands.rules.view(id, int(friday.absolute_minute))
+	if info.is_empty():
+		_notices_map(page)
+		return
+	game._open("notice_card", "ДОСКА ОБЪЯВЛЕНИЙ", str(info.title), "%s\n\n%s" % [info.summary, info.line], [
+		["Отметить адрес", _select_errand.bind(id)],
+		["К объявлениям", _notices_map.bind(page)],
+	])
+
+
+func _select_errand(id: String) -> void:
+	state.erase("map_venue")
+	if errands.track(id):
+		game._close()

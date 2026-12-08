@@ -132,6 +132,12 @@ static func display(rig, kind:String, at:Vector3, size:float) -> Node3D:
 			var w:float={"weight_small":.2,"weight_medium":.29,"weight_large":.39}[kind]
 			box(rig,model,[0,0,0],[w,.13,w],RUST)
 			oval(rig,model,[0,.11,0],[.06,.085,.06],STEEL)
+		"rosehip_tea", "mint_tea", "currant_tea":
+			var blend: Color = {"rosehip_tea": OCHRE, "mint_tea": LEAF, "currant_tea": RED}[kind]
+			oval(rig,model,[0,.08,0],[.25,.26,.25],CREAM)
+			oval(rig,model,[0,.20,0],[.22,.035,.22],blend)
+			oval(rig,model,[.15,.09,0],[.084,.088,.063],CREAM)
+			oval(rig,model,[0,-.075,0],[.33,.045,.33],CREAM)
 		"scale_unequal","scale_equal","scale_offset":
 			box(rig,model,[0,.05,0],[.04,.29,.05],STEEL)
 			var slope:float=0 if kind=="scale_equal" else (.17 if kind=="scale_offset" else -.10)

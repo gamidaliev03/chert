@@ -5,9 +5,21 @@ const Trading := preload("res://sim/venues.gd")
 const Reputation := preload("res://sim/reputation.gd")
 const Population := preload("res://sim/population.gd")
 const Mayor := preload("res://sim/mayor.gd")
+const Clock := preload("res://sim/world_clock.gd")
 const LOCKER_GYM := "leisure_brod_podval"
 const CATALOG := "res://world/data/author_leisure_places.json"
 const NIGHT_CATALOG := "res://world/data/kunis_night_places.json"
+const CASINO_HOST_AT := Vector3(-1.38, .04, -2.48)
+const CLUB_PROGRAMMES := {
+	"kunis_night_seryy_barkhat": {
+		"title": "Дорога под фонарями", "bpm": 106, "notes": [52, 59, 62, 59, 55, 62, 64, 59],
+		"paint": Color("#ffd598"),
+	},
+	"leisure_bereg_vecher": {
+		"title": "Позднее окно", "bpm": 92, "notes": [50, 57, 60, 64, 53, 60, 57, 55],
+		"paint": Color("#8fc5e0"),
+	},
+}
 
 var game
 var district
@@ -26,9 +38,12 @@ var activity_minute := -1
 var feedback := ""
 var night_host: Node3D
 var night_host_venue := ""
-var stage_actor: Node3D
+var night_host_label: Label3D
+var stage_dancers: Array[Node3D] = []
+var stage_light: OmniLight3D
 var stage_venue := ""
 var stage_start := 0.0
+var stage_note := -1
 
 
 func _init(owner: Node, world: Node) -> void:
@@ -117,6 +132,10 @@ func update() -> void:
 
 
 func _update_night_host(id: String, minute: int) -> void:
+	if is_instance_valid(night_host_label):
+		night_host_label.visible = sessions.inside(night_host_venue)
+	if is_instance_valid(night_host) and district.conflict.opponent == night_host:
+		return
 	var show_host := id in night_ids and schedule.is_open(id, minute)
 	if night_host_venue == id and is_instance_valid(night_host) and show_host:
 		return
@@ -124,18 +143,59 @@ func _update_night_host(id: String, minute: int) -> void:
 		night_host.hide()
 		night_host.queue_free()
 	night_host = null
+	night_host_label = null
 	night_host_venue = ""
 	if not show_host:
 		return
 	var lot: Dictionary = anchors.entry(id)
 	var staff := str(schedule.description(id, minute).staff)
+	if district.conflict.incidents.unavailable(staff):
+		return
 	var person: Dictionary = district.friday.population.people[staff]
 	var first := str(person.name).get_slice(" ", 0)
 	var look := "lida" if first in Population.FEMALE or str(records[id].host_role).ends_with("а") else "mikhail"
-	var at: Vector3 = lot.door + Vector3(-1.62, .04, -3.54).rotated(Vector3.UP, float(lot.yaw))
+	var host_at := CASINO_HOST_AT if is_casino(id) else Vector3(-1.62, .04, -3.54)
+	var at: Vector3 = lot.door + host_at.rotated(Vector3.UP, float(lot.yaw))
 	night_host = game._actor(look, anchors, at, float(lot.yaw) + PI)
 	night_host.set_meta("resident_id", staff)
 	night_host_venue = id
+	if is_casino(id):
+		night_host_label = Label3D.new()
+		night_host_label.text = "%s · крупье" % _host_first_name(id)
+		night_host_label.position.y = 1.99
+		night_host_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		night_host_label.font_size = 24
+		night_host_label.pixel_size = .0042
+		night_host_label.modulate = Color("#ffe6ae")
+		night_host_label.visible = sessions.inside(id)
+		night_host.add_child(night_host_label)
+
+
+func is_casino(id: String) -> bool:
+	return records.get(id, {}).get("kind", "") == "casino"
+
+
+func physical_host_site(actor: Node3D) -> String:
+	if not is_instance_valid(actor) or actor != night_host or night_host_venue.is_empty():
+		return ""
+	return night_host_venue
+
+
+func host_received_guest(site: String, staff: String) -> bool:
+	if not is_casino(site):
+		return false
+	var visit: Dictionary = own_venues.get(site, {})
+	return visit.get("night_witness", "") == staff and int(visit.get("night_shift", -1)) == _night_shift(site)
+
+
+func conflict_observers() -> Dictionary:
+	if is_instance_valid(night_host) and night_host.is_visible_in_tree():
+		return {str(night_host.get_meta("resident_id")): night_host}
+	return {}
+
+
+func _host_first_name(id: String) -> String:
+	return str(records.get(id, {}).get("host_name", "Крупье")).get_slice(" ", 0)
 
 
 func nearest(at: Vector3) -> String:
@@ -176,6 +236,11 @@ func panel(id: String) -> bool:
 	var rows := []
 	var body := "%s. %s." % [status.hours, "Открыто" if status.open else "Сейчас закрыто"]
 	var employee := str(status.staff)
+	if is_casino(id) and district.conflict.incidents.unavailable(employee):
+		game._open("venue_catalog", str(record.name), "Касса закрыта", "У стойки сейчас никого нет.", [
+			["Отойти от входа", game._close],
+		])
+		return true
 	if not employee.is_empty():
 		var resident: Dictionary = district.friday.population.people.get(employee, {})
 		body += "\nНа смене %s, %s." % [str(record.get("host_name", resident.get("name", record.host_role))), record.host_role]
@@ -195,7 +260,7 @@ func panel(id: String) -> bool:
 			rows.append(["Войти пешком", game._close])
 		else:
 			rows.append(["Воспользоваться оплаченным входом", _collect.bind(id, permit)])
-	elif status.open and id in night_ids and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift) == _night_shift(id):
+	elif status.open and (id in night_ids or CLUB_PROGRAMMES.has(id)) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift) == _night_shift(id):
 		return _night_service(id)
 	elif status.open:
 		rows.append(["Войти  ·  %d ₽" % int(offer.price), _buy.bind(id, int(offer.price))])
@@ -348,6 +413,7 @@ func _spread_stories(now: int) -> void:
 			var meeting: bool = other.get("place") == at.get("place")
 			if not meeting or not local.share(speaker, candidate, now, int(story.event)):
 				continue
+			local.record_meeting(speaker, candidate, str(at.place), now, "venue_story")
 			var circle := "neighbors" if story.known.size() == 1 else "gathering"
 			var channel := "разговор у дома" if at.get("activity") == "home" else "встреча у районного ориентира"
 			reputation.record(story.town, story.site, candidate, story.kind, incident, "rumor", speaker, channel)
@@ -375,10 +441,14 @@ func _collect(id: String, permit: String) -> void:
 	district.friday.population.observe("leisure_admitted", id, _minute(), [who], {
 		"result": own_venues[id].completed, "price": activity.price,
 	})
+	if id == LOCKER_GYM and is_instance_valid(anchors):
+		var weighted := bool(own_venues[id].get("key_missing", false))
+		anchors.set_locker_weighted(weighted)
+		own_venues[id].locker_ticket = permit
 	if sessions.plans.has(id):
 		sessions.start(id, permit, who)
 		return
-	if id in night_ids:
+	if id in night_ids or CLUB_PROGRAMMES.has(id):
 		own_venues[id].night_shift = _night_shift(id)
 		own_venues[id].night_witness = who
 		_night_service(id)
@@ -386,30 +456,13 @@ func _collect(id: String, permit: String) -> void:
 		return
 	var rows := [["Закончить визит", game._close]]
 	match str(record.kind):
-		"nightclub", "karaoke", "adult_cabaret", "concert", "music":
+		"nightclub", "adult_cabaret":
 			rows.insert(0, ["Подойти к микрофону", district.leisure.karaoke])
 		"casino", "slots":
 			rows.insert(0, ["Подойти к автоматам", district.leisure.casino])
-		"fishing_pier", "fishing":
-			rows.insert(0, ["Взять удочку", district.leisure.camp])
-		"gym", "fitness", "outdoor_gym":
-			rows.insert(0, ["Тренировка", _exercise.bind(id)])
-		"cafe", "diner", "eatery", "restaurant", "tea":
+		"cafe", "diner", "eatery", "restaurant":
 			rows.insert(0, ["Поесть", _eat.bind(id)])
-		"sauna", "swimming", "relax":
-			rows.insert(0, ["Провести время у воды", _rest.bind(id)])
-		"board_game", "chess", "checkers", "puzzle", "table_hockey", "table_tennis", "billiards":
-			rows.insert(0, ["Сыграть партию", _game_table.bind(id)])
-		"craft", "pottery", "glass_art", "printmaking", "floristry", "workshop_game", "mural", "beach_art":
-			rows.insert(0, ["Сделать вещь на занятии", _make_item.bind(id)])
 	var description := str(record.player_activity)
-	if id == LOCKER_GYM:
-		var weighted := bool(own_venues[id].get("key_missing", false))
-		anchors.set_locker_weighted(weighted)
-		if weighted:
-			description += "\nТренер достаёт запасной ключ. К цепи привинчен блин на пять кило."
-		rows.append(["Взять ключ от шкафчика № 8", _locker.bind(permit)])
-		own_venues[id].locker_ticket = permit
 	game._open("venue_activity", str(record.name).to_upper(), "Внутри", description, rows)
 	game._save()
 
@@ -429,12 +482,15 @@ func _night_service(id: String) -> bool:
 	match str(record.kind):
 		"casino":
 			rows.append(["Подойти к кассе, автоматам и покеру", district.leisure.casino.bind(record.name, _record_night.bind(id))])
+			body += "\n%s у стойки. После ставок можно встать и подойти." % _host_first_name(id)
 		"adult_cabaret":
 			if visit.get("show_shift", -1) != visit.night_shift:
-				rows.append(["Сесть у сцены на номер 18+", _night_show.bind(id)])
+				var show: Dictionary = CLUB_PROGRAMMES[id]
+				rows.append(["Подойти к сцене · %s" % show.title, _night_show.bind(id)])
 		"karaoke":
 			if visit.get("song_shift", -1) != visit.night_shift:
-				rows.append(["Подойти к микрофону", district.leisure.karaoke.bind(record.name, _record_night.bind(id))])
+				rows.append(["Подойти к микрофону", district.leisure.karaoke.bind(
+					record.name, _record_performance.bind(id), id, sessions.inside.bind(id))])
 		"pour_house":
 			if visit.get("glass", false):
 				rows.append(["Вернуть кружку", _return_glass.bind(id)])
@@ -442,6 +498,8 @@ func _night_service(id: String) -> bool:
 		for item: String in record.get("regulated_stock", {}).get("goods", []):
 			var drink: Dictionary = Mayor.STOCK[item]
 			rows.append(["%s · %d ₽" % [drink.name, drink.price], _night_drink.bind(id, item)])
+		if CLUB_PROGRAMMES.has(id) and not record.has("regulated_stock"):
+			rows.append(["Чай у бара · 90 ₽", _show_tea.bind(id)])
 	rows.append(["Встать и выйти", game._close])
 	game._open("venue_activity", str(record.name), str(record.host_name), body, rows)
 	return true
@@ -454,7 +512,7 @@ func _night_drink(id: String, item: String) -> void:
 	if not district.mayor.buy_regulated(id, item):
 		game.hud.message("Покупка не прошла. Проверь деньги.")
 		return
-	district.friday.hygiene.apply("drink")
+	district.friday.hygiene.apply("smoke" if item == "cigarettes" else item)
 	if records[id].kind == "pour_house":
 		own_venues[id].glass = true
 	var seller := "городской конторы" if district.mayor.state.monopoly else "местного поставщика"
@@ -467,17 +525,37 @@ func _return_glass(id: String) -> void:
 		_night_remember(id, "returned_glass", "Хозяин поставил твою кружку сушиться на полку.")
 
 
+func _show_tea(id: String) -> void:
+	if not sessions.inside(id) or not schedule.is_open(id, _minute()):
+		return
+	if schedule.ledger.transfer("hero", id, 90, "night_club_tea"):
+		_night_remember(id, "tea", "Бармен поставил стакан чая у края стойки.")
+	else:
+		game.hud.message("В баре просят 90 ₽.")
+
+
 func _night_show(id: String) -> void:
-	if not sessions.inside(id) or not stage_venue.is_empty():
+	if not sessions.inside(id) or not stage_venue.is_empty() or not CLUB_PROGRAMMES.has(id):
 		return
 	stage_venue = id
 	stage_start = float(district.friday.absolute_minute)
+	stage_note = -1
 	var lot: Dictionary = anchors.entry(id)
-	var at: Vector3 = lot.door + Vector3(0, .24, -4.62).rotated(Vector3.UP, float(lot.yaw))
-	stage_actor = game._actor("olya", anchors, at, float(lot.yaw) + PI)
-	game.sound.venue_music()
+	var base: Vector3 = lot.door
+	var yaw := float(lot.yaw)
+	var height := .24 if id in night_ids else .035
+	for index in 2:
+		var side := -1.0 if index == 0 else 1.0
+		var at := base + Vector3(.91 * side, height, -4.66).rotated(Vector3.UP, yaw)
+		var dancer: Node3D = game._actor("olya" if index == 0 else "lida", anchors, at, yaw + PI)
+		stage_dancers.append(dancer)
+	stage_light = OmniLight3D.new()
+	stage_light.light_color = CLUB_PROGRAMMES[id].paint
+	stage_light.omni_range = 3.2
+	anchors.add_child(stage_light)
+	stage_light.position = base + Vector3(0, 2.18, -3.75).rotated(Vector3.UP, yaw)
 	game._close()
-	game.hud.message("Свет погас. Номер начинается.")
+	game.hud.message("На сцене «%s». Номер начался." % str(CLUB_PROGRAMMES[id].title))
 
 
 func _advance_show() -> void:
@@ -485,23 +563,59 @@ func _advance_show() -> void:
 	if not sessions.inside(id):
 		_end_show()
 		return
-	var elapsed := float(district.friday.absolute_minute) - stage_start
+	var elapsed := (float(district.friday.absolute_minute) - stage_start) / Clock.GAME_MINUTES_PER_SECOND
+	var programme: Dictionary = CLUB_PROGRAMMES[id]
+	var beat := elapsed * float(programme.bpm) / 60.0
 	var lot: Dictionary = anchors.entry(id)
-	stage_actor.position = lot.door + Vector3(sin(elapsed * .74) * .8, .24, -4.62).rotated(Vector3.UP, float(lot.yaw))
-	stage_actor.rotation.y = float(lot.yaw) + PI + sin(elapsed * .54) * .59
-	stage_actor.call("pose", .90 + absf(cos(elapsed * .74)) * 1.1, false, .016)
-	if elapsed < 15.0:
+	var base: Vector3 = lot.door
+	var yaw := float(lot.yaw)
+	var height := .24 if id in night_ids else .035
+	for index in stage_dancers.size():
+		var side := -1.0 if index == 0 else 1.0
+		var sway := sin(beat * PI) * side
+		var fall := absf(sin(beat * PI * .5))
+		var dancer := stage_dancers[index]
+		dancer.position = base + Vector3(.91 * side + .24 * sway, height, -4.66 + .18 * fall).rotated(Vector3.UP, yaw)
+		dancer.rotation.y = yaw + PI + .22 * sway
+		dancer.call("dance", beat, index == 1)
+	stage_light.light_energy = .60 + .65 * maxf(0.0, cos(beat * TAU))
+	var current_note := floori(beat)
+	if current_note != stage_note:
+		stage_note = current_note
+		district.leisure.play_stage_note(int(programme.notes[posmod(stage_note, programme.notes.size())]))
+	if beat < 24.0:
 		return
 	_end_show()
 	own_venues[id].show_shift = _night_shift(id)
-	_night_remember(id, "show", "Закончился номер. В зале хлопают, бармен убирает пустой стол.")
+	own_venues[id].last_show = programme.title
+	_night_remember(id, "show", "Досмотрели «%s». В зале хлопают, бармен убирает пустой стол." % programme.title)
 
 
 func _end_show() -> void:
-	stage_actor.hide()
-	stage_actor.queue_free()
-	stage_actor = null
+	for dancer: Node3D in stage_dancers:
+		dancer.hide()
+		dancer.queue_free()
+	stage_dancers.clear()
+	if is_instance_valid(stage_light):
+		stage_light.queue_free()
+	stage_light = null
 	stage_venue = ""
+
+
+func show_status() -> Dictionary:
+	if stage_venue.is_empty():
+		return {}
+	var programme: Dictionary = CLUB_PROGRAMMES[stage_venue]
+	return {"site": stage_venue, "title": programme.title, "beat": stage_note,
+		"performers": stage_dancers.size()}
+
+
+func _record_performance(result: Dictionary, id: String) -> void:
+	var visit: Dictionary = own_venues[id]
+	visit.last_karaoke = result.duplicate(true)
+	_record_night("song", "«%s» · %d/%d нот · %d%%." % [
+		result.title, result.hit_count, result.total, result.accuracy,
+	], id)
 
 
 func _record_night(result: String, line: String, id: String) -> void:
@@ -509,7 +623,12 @@ func _record_night(result: String, line: String, id: String) -> void:
 	visit.night_line = line
 	if result == "song":
 		visit.song_shift = _night_shift(id)
-	district.friday.population.observe("leisure_activity", id, _minute(), [str(visit.night_witness)], {"result": result})
+	var details := {"result": result}
+	if result == "song":
+		details.performance = visit.last_karaoke
+	elif result == "show":
+		details.title = str(visit.last_show)
+	district.friday.population.observe("leisure_activity", id, _minute(), [str(visit.night_witness)], details)
 
 
 func _night_remember(id: String, result: String, line: String) -> void:
@@ -559,50 +678,12 @@ func _eat(id: String) -> void:
 	game._save()
 
 
-func _exercise(id: String) -> void:
-	district.friday.absolute_minute += 30.0
-	district.friday.advance(0.0)
-	district.friday.hygiene.body.skin = minf(100, float(district.friday.hygiene.body.skin) + 8)
-	own_venues[id].exercised = _minute()
-	game.hud.message("Полчаса на тренажёрах. Пора в душ.")
-	game._close()
-	game._save()
-
-
 func _minute() -> int:
 	return int(district.friday.absolute_minute)
 
 
 func _time(minute: int) -> String:
 	return "%02d:%02d" % [floori(minute / 60.0), posmod(minute, 60)]
-
-
-func _rest(id: String) -> void:
-	district.friday.hygiene.apply("shower")
-	_activity(id, "rested", 26, "Смена отметила посещение. После воды стало легче.")
-
-
-func _game_table(id: String) -> void:
-	game._open("venue_game", str(records[id].name), "Партия", "Соперник ждёт первого хода.", [
-		["Играть осторожно", _finish_table.bind(id, 1)],
-		["Попробовать рискованный ход", _finish_table.bind(id, 2)],
-		["Встать из-за стола", game._close],
-	])
-
-
-func _finish_table(id: String, choice: int) -> void:
-	var visit: Dictionary = own_venues[id]
-	var serial := int(visit.get("rounds", 0)) + 1
-	visit.rounds = serial
-	var success := posmod(hash([id, serial, choice]), 3) >= (1 if choice == 1 else 2)
-	visit.wins = int(visit.get("wins", 0)) + int(success)
-	_activity(id, "played", 18, "Соперник признал победу." if success else "Этот раунд остался за соперником.")
-
-
-func _make_item(id: String) -> void:
-	var visit: Dictionary = own_venues[id]
-	visit.objects = int(visit.get("objects", 0)) + 1
-	_activity(id, "made", 25, "Мастер подписал то, что у тебя получилось.")
 
 
 func _activity(id: String, result: String, duration: int, line: String) -> void:

@@ -125,6 +125,71 @@ def jingle():
     a.export('jingle','Позывные КУНИС',-17)
 
 
-jingle()
-market()
-ferry()
+
+def shift_change():
+    song = Session(114, 64)
+    chords = [(45, 52, 55, 60), (41, 48, 52, 57), (43, 50, 53, 59), (40, 47, 52, 56)]
+    melody = [[64, 67, 69, 67], [65, 64, 60, 57], [62, 67, 71, 74], [68, 64, 62, 59]]
+    for bar in range(16):
+        base = bar * 4
+        chord = chords[bar % 4]
+        for beat in range(4):
+            song.drum(base+beat, 'kick' if beat % 2 == 0 else 'brush', .40 if beat % 2 == 0 else .22)
+            song.drum(base+beat+.5,'hat', .08)
+            song.note(base+beat, chord[0]-12 if beat < 2 else chord[1]-12, .67, .35, 'bass')
+            for n in chord[1:]:
+                song.note(base+beat+.5, n, .31, .083, 'pluck')
+        if bar % 4 != 3 or bar >= 8:
+            for beat,n in zip([0,.75,1.5,3.25],melody[bar%4]):
+                song.note(base+beat,n+(12 if bar in (10,14) else 0), .62,.16,'keys')
+    song.export('shift_change','Смена до гудка',-17)
+
+
+def night_windows():
+    song = Session(76,48)
+    harmony = [(38,53,57,60), (43,53,59,62), (36,52,55,59), (41,52,57,60)]
+    phrase = [(0,69,1.4),(1.75,67,.5),(2.5,64,1.2),(4.5,62,1.5),(6.5,65,1),
+              (8,67,2),(10.75,64,.75),(12.5,60,1.5),(14.5,62,1)]
+    for bar in range(12):
+        bass,*chord = harmony[bar%4]
+        song.note(bar*4,bass,2.3,.29,'bass')
+        song.note(bar*4+2.65,bass+7,.85,.20,'bass')
+        for beat in [.5,2.5]:
+            for n in chord:
+                song.note(bar*4+beat,n,1.3,.095,'keys')
+        song.drum(bar*4+1.15,'brush',.12)
+        song.drum(bar*4+3.15,'brush',.14)
+        song.drum(bar*4,'kick',.19)
+    for repeat in range(3):
+        for at,n,d in phrase:
+            song.note(repeat*16+at,n-(12 if repeat==1 else 0),d,.21,'wind')
+    song.export('night_windows','Окна над путями',-18)
+
+
+def orchard_bus():
+    song = Session(100,48)
+    roots = [50,43,47,45]
+    for bar in range(16):
+        root=roots[bar%4]
+        start=bar*3
+        song.note(start,root-12,1.45,.27,'bass')
+        for beat in [1,2]:
+            song.note(start+beat,root+4 if bar%4!=2 else root+3,.65,.13,'pluck')
+            song.note(start+beat,root+7,.65,.13,'pluck')
+            song.drum(start+beat,'hat',.055)
+        notes = [[69,67,66],[62,64,67],[66,62,59],[64,61,57]][bar%4]
+        for i,n in enumerate(notes):
+            if i==1 and bar%3==0: continue
+            song.note(start+i+(0.5 if i==1 else 0),n,.85,.18,'wind')
+        song.drum(start, 'kick', .18)
+    song.export('orchard_bus','Третий автобус в сады',-17)
+
+
+if __name__ == '__main__':
+    if '--extra' not in sys.argv:
+        jingle()
+        market()
+        ferry()
+    shift_change()
+    night_windows()
+    orchard_bus()

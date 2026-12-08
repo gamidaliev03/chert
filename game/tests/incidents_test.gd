@@ -14,8 +14,11 @@ func _initialize() -> void:
 	_refusal()
 	_pawned()
 	_missing_inventory()
+	_casualty_states()
+	_fatal_evidence_and_evasion()
+	_verdict_and_real_sentence()
 	if failures == 0:
-		print("Incidents: 8 scenarios passed (seed, evidence, two victims, legacy key, bail, refusal, pawnshop, free release).")
+		print("Incidents: 11 scenarios passed, including casualty, fatal evidence, evasion, saved verdict and real sentence.")
 	quit(failures)
 
 
@@ -244,3 +247,104 @@ func _missing_inventory() -> void:
 	_check(system.bail_status("club_exit", item, 958) == "missing", "Older save cannot invent an inventory")
 	_check(not system.release_with_earrings("club_exit", item, 959), "Missing item cannot release anybody")
 	_check(system.advance(1075) and not system.advance(1076), "Free release is available and idempotent")
+
+
+func _casualty_states() -> void:
+	var system := Incidents.new({})
+	_check(not system.fall_unconscious("guest", "threshold", 20, 1000), "HP 20 remains conscious")
+	_check(system.fall_unconscious("guest", "threshold", 19, 1000), "HP 19 enters unconscious state")
+	_check(system.unavailable("guest") and system.casualty("guest").status == "unconscious", "Casualty is alive")
+	system = _reload(system)
+	_check(system.casualty("guest").hp == 19 and system.casualty("guest").status == "unconscious", "Casualty survives reload")
+	_check(system.finish_fatal("guest", "unrelated", [], {}, 1001).is_empty(), "Another encounter cannot reuse the casualty")
+	_check(system.request_help("guest", "threshold", 1002), "Help is available while unconscious")
+	_check(not system.request_help("guest", "threshold", 1003) and system.finish_fatal("guest", "threshold", [], {}, 1003).is_empty(),
+		"Calling for help is final for this encounter")
+	_check(not system.advance_cases(1019) and system.advance_cases(1020), "Assisted recovery uses its deadline")
+	_check(not system.unavailable("guest") and system.casualty("guest").status == "recovered", "Recovered resident can return")
+	_check(system.fall_unconscious("guest", "zero", 0, 1100), "Zero opponent HP still produces an alive casualty")
+	_check(system.end_life(1102, "conflict") and not system.end_life(1103, "acute"), "Hero death is a single stored resolution")
+	system = _reload(system)
+	_check(int(system.data.death.minute) == 1102 and system.data.death.cause == "conflict", "Hero death survives save roundtrip")
+
+
+func _fatal_evidence_and_evasion() -> void:
+	var system := Incidents.new({"population_seed": 89})
+	_check(system.fall_unconscious("guest", "fatal", 15, 930), "Fatal requires unconscious first")
+	var event := system.finish_fatal("guest", "fatal", [{"id": "lida", "appearance": "Кепка"}],
+		{"site": "club", "identity": "hero", "action": "conflict"}, 931)
+	_check(event.kind == "fatal" and event.id == Incidents.incident_id("fatal", "guest"), "Fatal record attached to victim and encounter")
+	_check(event.observations[Incidents.DISPATCH] == {"site": "club"} and not event.observations.has("guest"),
+		"Discovery gives the place and does not invent a victim statement")
+	_check(system.call_police(event.id, Incidents.DISPATCH, 940) and not system.call_police(event.id, "guest", 940),
+		"Dispatch can report, deceased victim cannot")
+	_check(system.file_statement(event.id, Incidents.DISPATCH, 952) and system.search_status(event.id) == "area",
+		"Fatal discovery starts area search")
+	_check(not system.identify(event.id, "officer", "hero", 953), "Area-only fatal report cannot establish the suspect")
+	_check(system.file_statement(event.id, "lida", 953) and system.search_status(event.id) == "description",
+		"Eyewitness supplies their own description")
+	system = _reload(system)
+	_check(system.finish_fatal("guest", "fatal", ["false_witness"], {}, 960) == system.data.events[event.id],
+		"Repeat confirmation preserves fatal event and witness list")
+	_check(system.casualty("guest").status == "deceased" and not system.fall_unconscious("guest", "new", 0, 1000),
+		"Reload cannot return a deceased resident to a new altercation")
+	_check(not system.advance_cases(1431) and system.advance_cases(1432), "Fatal search expires at its own deadline")
+	_check(system.case_record(event.id).status == "evaded" and not system.identify(event.id, "officer", "hero", 1432),
+		"Remaining out of search can end pursuit without detention")
+
+
+func _fatal_detention(encounter: String) -> Incidents:
+	var system := Incidents.new({"population_seed": 89, "regional_missions": {"earrings": "hero"}})
+	system.fall_unconscious("guest", encounter, 10, 930)
+	var event := system.finish_fatal("guest", encounter, [{"id": "lida", "identity": "hero"}], {"site": "club"}, 931)
+	_check(system.file_statement(event.id, "lida", 940) and system.identify(event.id, "officer", "hero", 950),
+		"Fatal suspect is identified from real evidence")
+	_check(system.begin_detention(event.id, "officer", "hero", 955), "Fatal case reaches custody")
+	return system
+
+
+func _verdict_and_real_sentence() -> void:
+	var outcomes := {}
+	for number in range(40):
+		var encounter := "court-%d" % number
+		var preview := _fatal_detention(encounter)
+		preview.advance(1075, 19, 100_000)
+		var trial: Dictionary = preview.case_record(encounter).trial
+		outcomes.get_or_add(trial.verdict, encounter)
+		if outcomes.size() == 2:
+			break
+	_check(outcomes.has("convicted") and outcomes.has("acquitted"), "Fixture has both seeded outcomes")
+	if outcomes.size() != 2:
+		return
+	var trial_name: String = outcomes.convicted
+	var under := _fatal_detention(trial_name)
+	var victory := _fatal_detention(trial_name)
+	_check(not under.request_bail_consent(trial_name, "valentina", Incidents.EARRINGS_ID, true, 958),
+		"Serious case cannot spend a pledge")
+	_check(not under.advance(1074, 19, 100_000), "Detention deadline precedes verdict")
+	_check(under.advance(1075, 19, 100_000) and victory.advance(1075, 20, 100_000),
+		"Sentences can follow conviction at 19 and 20 settlements")
+	var first := under.case_record(trial_name)
+	var second := victory.case_record(trial_name)
+	_check(first.trial.roll == second.trial.roll and first.trial.roll < Incidents.CONVICTION_PERCENT,
+		"Trial roll is independent of completed settlements")
+	_check(first.trial.qualified_settlements == 19 and second.trial.qualified_settlements == 20,
+		"Verdict records the achieved progress")
+	_check(under.data.prison.release_unix == 103_600 and under.data.prison.game_until == 3955,
+		"Verdict records one real hour and two game days")
+	under = _reload(under)
+	_check(not under.advance(90_000, 19, 103_599) and under.sentence_remaining(103_599) == 1,
+		"In-game time and reload cannot shorten a real sentence")
+	var saved_trial: Dictionary = under.case_record(trial_name).trial
+	_check(int(saved_trial.roll) == int(first.trial.roll) and int(saved_trial.minute) == int(first.trial.minute)
+		and saved_trial.verdict == first.trial.verdict and under.data.prison.release_unix == 103_600,
+		"Reload preserves the exact roll and release timestamp")
+	_check(under.advance(1075, 19, 103_600) and under.data.prison.is_empty(),
+		"Sentence ends exactly at the real timestamp")
+	var served := under.detention_record(trial_name)
+	_check(served.release.mode == "served" and served.release.minute == 3955 and under.case_record(trial_name).status == "served",
+		"Physical release inherits the end of the game sentence")
+	var cleared := _fatal_detention(outcomes.acquitted)
+	_check(cleared.advance(1075, 20, 100_000) and cleared.data.prison.is_empty()
+		and cleared.case_record(outcomes.acquitted).status == "acquitted",
+		"Acquittal is a reversible release at trial")

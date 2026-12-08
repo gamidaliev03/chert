@@ -3,6 +3,7 @@ extends Node3D
 const LANDING := preload("res://world/river_landing.gd")
 const LAND := preload("res://world/river_terrain.gdshader")
 const WATER := preload("res://world/river_water.gdshader")
+const LOAM := preload("res://art/canon_sky/road_verge.webp")
 const NEAR_DEPTH := [69.0, 42.0, 29.0, 20.0, 13.0, 8.0, 4.0, 1.0, 0.0, -2.0, -4.50]
 const WATER_LEVEL := -0.42
 
@@ -17,6 +18,7 @@ func _ready() -> void:
 	_riverbank.roughness = 1.0
 	_water_mat.shader = WATER
 	_hills.shader = LAND
+	_hills.set_shader_parameter("loam", LOAM)
 	_add_surface(_shore(false), _riverbank, true)
 	_add_surface(_shore(true), _hills, true)
 	_add_surface(_water(WATER_LEVEL), _water_mat, false)
@@ -24,13 +26,21 @@ func _ready() -> void:
 	_collider(_water(-1.29))
 	_riverside_road()
 	add_child(_landing)
-	_landing.configure(near_bank, far_bank, near_height, far_height)
+	_landing.configure(near_bank, far_bank, near_height, far_surface_height)
 
 
 func set_dusk(darkness: float) -> void:
 	_water_mat.set_shader_parameter("darkness", darkness)
 	_hills.set_shader_parameter("darkness", darkness)
 	_landing.set_dusk(darkness)
+
+
+func set_weather(season: int, wet: float) -> void:
+	_hills.set_shader_parameter("autumn", float(season == 1))
+	_hills.set_shader_parameter("snow", float(season == 2))
+	_hills.set_shader_parameter("wet", wet)
+	_riverbank.albedo_color = Color.WHITE.darkened(wet * .22)
+	_riverbank.roughness = 1.0 - wet * .24
 
 
 static func near_bank(x: float) -> float:
@@ -53,6 +63,17 @@ static func far_height(x: float, depth: float) -> float:
 	var distant := back * (25.0 + 12.4 * cos(x * 0.021) + 6.2 * sin(x * 0.047)) * smoothstep(72.0, 158.0, depth)
 	var rolls := sin(x * 0.051 + depth * 0.028) * 2.3 + sin(depth * 0.086 - x * 0.023) * 1.62
 	return lerpf(WATER_LEVEL, 0.17, smoothstep(0.0, 8.0, depth)) + hills * apron * crest + distant + rolls * smoothstep(4.0, 40.0, depth)
+
+
+static func far_surface_height(x: float, depth: float) -> float:
+	# Both the visible bank and its collision mesh use this raised seam.
+	var blend_across := 1.0 - smoothstep(147.0, 226.0, absf(x))
+	var blend_behind := 1.0 - smoothstep(105.0, 152.0, depth)
+	var rail := 1.0 - smoothstep(3.6, 12.7, absf(x - 42.6))
+	rail *= 1.0 - smoothstep(28.0, 48.0, depth)
+	var lift := 1.47 * smoothstep(8.0, 25.0, depth) * blend_across * blend_behind * (1.0 - rail)
+	return far_height(x, depth) + lift
+
 
 static func near_height(x: float, depth: float) -> float:
 	var relief := (sin(x * 0.18 + depth * 0.42) * 0.13 + cos(x * 0.31 + depth * 0.29) * 0.17)
@@ -84,7 +105,7 @@ func _shore(far_side: bool) -> ArrayMesh:
 			if column != 0 and column != columns:
 				x += sin(column * 8.237 + depth * 1.17) * (0.88 if far_side else 0.75)
 			var z := far_bank(x) - depth if far_side else near_bank(x) + depth
-			var y := far_height(x, depth) if far_side else near_height(x, depth)
+			var y := far_surface_height(x, depth) if far_side else near_height(x, depth)
 			if depth < 0.0:
 				y = WATER_LEVEL + depth * 0.174
 			strip.append(Vector3(x, y, z))
@@ -99,23 +120,10 @@ func _shore(far_side: bool) -> ArrayMesh:
 			var d := rows[row + 1][column + 1]
 			for vertex in [a, c, b, c, d, b]:
 				mesh.set_color(_strata(vertex, far_side))
-				if far_side:
-					mesh.set_uv(Vector2(_join_cover(vertex), 0.0))
 				mesh.add_vertex(vertex)
 	mesh.generate_normals()
 	mesh.index()
 	return mesh.commit()
-
-
-func _join_cover(vertex: Vector3) -> float:
-	# The regional height field is interpolated on its own grid. A visual-only overdraw
-	# softens that join on the slope. The rail crossing and the actual bank stay at survey height.
-	var depth := far_bank(vertex.x) - vertex.z
-	var blend_across := 1.0 - smoothstep(147.0, 226.0, absf(vertex.x))
-	var blend_behind := 1.0 - smoothstep(105.0, 152.0, depth)
-	var rail := 1.0 - smoothstep(3.6, 12.7, absf(vertex.x - 42.6))
-	rail *= 1.0 - smoothstep(28.0, 48.0, depth)
-	return smoothstep(8.0, 25.0, depth) * blend_across * blend_behind * (1.0 - rail)
 
 
 func _strata(vertex: Vector3, far_side: bool) -> Color:

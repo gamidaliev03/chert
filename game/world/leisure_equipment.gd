@@ -23,6 +23,9 @@ var audio: AudioStreamPlayer
 var source_sounds: Array=[]
 var heard_frame := -1
 var signals: Array[Node3D]=[]
+var stage_objects: Array[MeshInstance3D] = []
+var _stage := -1
+var _stage_score := -1
 
 
 func furnish(data: Dictionary) -> void:
@@ -45,7 +48,10 @@ func furnish(data: Dictionary) -> void:
 				var display_prop:=Props.display(self,prototype,Vector3(0,1.45,-4.68),1.55)
 				display_prop.visible=false
 				signals.append(display_prop)
+		_furnish_family(data)
 	caption = _label("",Vector3(0,2.13,-5.20),.005,35)
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	caption.width = 720.0
 	for i in 3:
 		var spot: Vector3=PLACES[i]
 		var hue: Color=[Color("#b88654"),Color("#59978b"),Color("#897898")][i]
@@ -56,7 +62,11 @@ func furnish(data: Dictionary) -> void:
 			text="Киномеханик"
 		if mode in ["aim","rhythm","balance","helm"]:
 			text = ["ЛЕВАЯ", "ПРАВАЯ", "СТАРТ"][i]
-		_label(text, spot+Vector3(0,.39,-.40),.0032,32)
+		if data.has("stations"):
+			text = str(data.stations[i])
+		var station := _label(text, spot+Vector3(0,.39,-.40),.0032,32)
+		station.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		station.width = 395.0
 		if mode=="observe":
 			var shelf := spot+Vector3(0,.28,-.64)
 			_box(shelf,Vector3(.64,.56,.32),WOOD)
@@ -100,7 +110,7 @@ func _cinema() -> void:
 
 func _bench(mode: String,targets: Array) -> void:
 	_box(Vector3(0,1.28,-5.09),Vector3(4.20,1.53,.105),INK)
-	if mode in ["aim","balance","helm","rhythm"]:
+	if mode in ["aim","balance","helm","rhythm","lift"]:
 		_box(Vector3(0,1.28,-4.94),Vector3(3.13,.09,.18),STEEL)
 		band=_box(Vector3(0,1.28,-4.88),Vector3(.56,.41,.06),Color("#80b89f"))
 		cursor=Node3D.new()
@@ -121,6 +131,10 @@ func _bench(mode: String,targets: Array) -> void:
 				_form(Vector3(0,.12,0),.095,1,cursor)
 			"rhythm":
 				_form(Vector3.ZERO,.13,2,cursor)
+			"lift":
+				_box(Vector3.ZERO, Vector3(.29,.04,.05), PAPER, cursor)
+				for side in [-1, 1]:
+					_form(Vector3(side * .16,0,0), .085, 1, cursor)
 		_label("◂                     ▸",Vector3(0,.9,-4.88),.007,40)
 	elif mode=="scope":
 		_form(Vector3(0,.87,-4.48),.34,1)
@@ -130,6 +144,88 @@ func _bench(mode: String,targets: Array) -> void:
 			var p: Vector3=PLACES[i]+Vector3(.29,0,-.48)
 			_box(p+Vector3.UP*.54,Vector3(.055,1.08,.055),STEEL)
 			_box(p+Vector3(.105,.92,0),Vector3(.22,.18,.035),[AMBER,PAPER,Color("#8a5954")][i])
+
+
+func _furnish_family(data: Dictionary) -> void:
+	match str(data.mechanic):
+		"table":
+			_worktop(Color("#614c3e"))
+			for row in 3:
+				for col in 7:
+					var tone: Color = [WOOD, PAPER][(row + col) % 2]
+					_box(Vector3((col - 3) * .22, .85, -4.44 + row * .20), Vector3(.215,.017,.195), tone)
+			for n in 3:
+				stage_objects.append(_box(Vector3((n - 1) * .43, .90, -4.13), Vector3(.14,.07,.14), AMBER))
+		"craft":
+			_worktop(WOOD)
+			_box(Vector3(-.70,.91,-4.34), Vector3(.34,.20,.25), STEEL)
+			_box(Vector3(-.78,1.02,-4.34), Vector3(.04,.16,.05), PAPER)
+			for n in 3:
+				stage_objects.append(_box(Vector3(.11 + (n - 1) * .19, .89 + n * .07, -4.36),
+					Vector3(.62 - n * .12,.078,.42 - n * .09), [AMBER, PAPER, WOOD][n]))
+		"bath":
+			_box(Vector3(-1.12,.42,-4.42), Vector3(1.54,.18,.56), WOOD)
+			_solid(Vector3(-1.12,.26,-4.42), Vector3(1.54,.52,.56))
+			_box(Vector3(-1.49,.22,-4.42), Vector3(.12,.42,.44), WOOD)
+			_box(Vector3(-.76,.22,-4.42), Vector3(.12,.42,.44), WOOD)
+			for n in 3:
+				var stone := _form(Vector3(.42 + n * .22,.31,-4.60), .17, 2)
+				stage_objects.append(stone)
+			_box(Vector3(1.20,.31,-4.40), Vector3(.50,.62,.54), Color("#3f7669"))
+	match str(data.get("gear", "")):
+		"water":
+			_box(Vector3(0,.04,-4.53), Vector3(2.72,.075,.59), Color("#44898b"))
+			for x in [-1.34,1.34]:
+				_box(Vector3(x,.27,-4.55),Vector3(.07,.54,.09),STEEL)
+				_box(Vector3(x + .12,.50,-4.55),Vector3(.22,.15,.04),PAPER)
+		"music":
+			for x in [-1.36,1.36]:
+				_box(Vector3(x,.59,-4.42),Vector3(.052,1.18,.054),STEEL)
+				var mic := _box(Vector3(x,1.17,-4.36),Vector3(.09,.09,.26),INK)
+				mic.rotation.x = -.42
+		"gym":
+			for n in 3:
+				var x := (n - 1) * .78
+				_box(Vector3(x,.41,-4.51), Vector3(.055,.05,.67), STEEL)
+				for side in [-1, 1]:
+					var disc := _form(Vector3(x,.41,-4.51 + side * .26), .10 + n * .025, 1)
+					disc.scale.z = .40
+		"sport":
+			_worktop(Color("#45695d"))
+			_box(Vector3(0,.91,-4.39), Vector3(1.74,.13,.026), PAPER)
+		"fish":
+			_box(Vector3(0,.04,-4.51), Vector3(2.9,.078,.61), Color("#538886"))
+			for side in [-1,1]:
+				var rod := _box(Vector3(side * 1.06,.58,-4.42), Vector3(.037,1.21,.048), WOOD)
+				rod.rotation.x = .61
+
+
+func _worktop(color: Color) -> void:
+	_box(Vector3(0,.78,-4.38), Vector3(1.92,.13,.83), color)
+	_solid(Vector3(0,.4225,-4.38), Vector3(1.92,.845,.83))
+	for x in [-.80,.80]:
+		_box(Vector3(x,.40,-4.39), Vector3(.11,.75,.63), STEEL)
+
+
+func _solid(at: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = at
+	add_child(body)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	body.add_child(collision)
+
+
+func progress(step: int, score: int) -> void:
+	if _stage == step and _stage_score == score:
+		return
+	_stage = step
+	_stage_score = score
+	for n in stage_objects.size():
+		stage_objects[n].material_override = _paint(AMBER if n < score else STEEL)
+		stage_objects[n].visible = n <= step
 
 
 func play_signal(index: int) -> void:

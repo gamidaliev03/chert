@@ -71,6 +71,11 @@ func _search() -> void:
 	phone.remember_where("timur", "garden_house", "timur", "home")
 	phone.advance(3044)
 	_check(phone.searches()[0].place == "garden_house" and phone.searches()[0].phase == "en_route", "New source can change the semantic destination")
+	phone.remember_where("timur", "brod", "timur", "last_seen", [1.85, 0.04, 186.5])
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(data))
+	phone = Phone.new(saved)
+	phone.advance(3045)
+	_check(phone.searches()[0].get("at", []) == [1.85, 0.04, 186.5], "An exact street sighting survives reload alongside a known home address")
 
 func _dinner_payment() -> void:
 	var dinner := Dinner.new()

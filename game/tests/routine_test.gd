@@ -11,8 +11,9 @@ func _initialize() -> void:
 	_check_again()
 	_once()
 	_separate_sources()
+	_bearing()
 	if not failed:
-		print("Быт и приставы: 4 сценария прошли.")
+		print("Быт и приставы: 5 сценариев прошли.")
 	quit(1 if failed else 0)
 
 
@@ -59,6 +60,22 @@ func _separate_sources() -> void:
 	routine.apply("brush")
 	routine.apply("clothes")
 	_check(not routine.refuses_credit(), "Уход за собой должен восстановить доступ к займу")
+
+
+func _bearing() -> void:
+	var shared := {"minute": 480}
+	var routine := Routine.new(shared)
+	routine.apply("wine")
+	routine.apply("wine")
+	_check(routine.bearing() == "Шатает" and routine.refuses_credit(), "Два бокала меняют походку и реакцию")
+	routine.apply("shower")
+	routine.apply("brush")
+	_check(routine.body.intoxication == 68, "Душ и зубы не убирают опьянение")
+	routine = Routine.new(JSON.parse_string(JSON.stringify(shared)))
+	routine.advance(700)
+	_check(routine.body.intoxication == 0 and routine.body.alcohol > 0, "После загрузки трезвеет раньше, чем проходит перегар")
+	routine.apply("smoke")
+	_check(routine.body.intoxication == 0 and routine.body.mouth >= 20, "Табак меняет запах, не походку")
 
 
 func _check(condition: bool, issue: String) -> void:

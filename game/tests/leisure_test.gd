@@ -9,8 +9,9 @@ func _initialize() -> void:
 	_poker()
 	_fishing()
 	_karaoke()
+	_kunis_karaoke()
 	if failures == 0:
-		print("Leisure: slots/chips, poker, fishing inventory and karaoke timing passed.")
+		print("Leisure: slots/chips, poker, fishing, timing and twelve distinct Kunis songs passed.")
 	quit(failures)
 
 func _check(condition: bool, description: String) -> void:
@@ -105,3 +106,37 @@ func _karaoke() -> void:
 	_check(loaded.start_song("sadovaya"), "Can replay song")
 	_check(loaded.sing(3, 1.0) == "wrong", "Wrong note is recorded")
 	_check(loaded.finish_song(float(chart.duration)).best == 100, "Poor replay doesn't erase best score")
+
+func _kunis_karaoke() -> void:
+	var activity := Leisure.new({})
+	var night: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/data/kunis_night_places.json"))
+	var rhythms := {}
+	var verses := {}
+	var local_count := 0
+	for venue: Dictionary in night.places:
+		if venue.kind != "karaoke":
+			continue
+		local_count += 1
+		var id := str(venue.id)
+		var chart := activity.song_chart(id)
+		_check(not chart.is_empty() and activity.songs_for(id)[0] == id, "Signature song is listed at " + id)
+		if chart.is_empty():
+			continue
+		var rhythm := JSON.stringify(chart.beats)
+		_check(not rhythms.has(rhythm) and not verses.has(chart.line), "Distinct notes and verse at " + id)
+		rhythms[rhythm] = true
+		verses[chart.line] = true
+		var balance := activity.ledger.balance("hero")
+		_check(not activity.start_song(id, "wrong_room") and activity.start_song(id, id), "Local booking at " + id)
+		_check(activity.ledger.balance("hero") == balance - int(chart.fee), "Correct song price at " + id)
+		var first: Dictionary = chart.beats.front()
+		activity.sing(int(first.key), float(first.at))
+		activity = Leisure.new(JSON.parse_string(JSON.stringify(activity.shared)))
+		_check(not activity.start_song(id, id) and float(activity.state.song.progress) == float(first.at)
+			and activity.ledger.balance("hero") == balance - int(chart.fee), "Resume holds the note and receipt at " + id)
+		for beat: Dictionary in chart.beats.slice(1):
+			_check(activity.sing(int(beat.key), float(beat.at)) == "perfect", "Real rhythm at " + id)
+		var result := activity.finish_song(float(chart.duration))
+		_check(result.id == id and result.accuracy == 100 and result.hit_count == chart.beats.size(),
+			"Unique completion at " + id)
+	_check(local_count == 12 and rhythms.size() == 12 and verses.size() == 12, "Twelve distinct night venues")

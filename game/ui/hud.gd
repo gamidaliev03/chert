@@ -8,6 +8,8 @@ const GLAZE := Color(0.07, 0.095, 0.08, 0.97)
 const TYPEFACE := preload("res://ui/fonts/GolosText.ttf")
 
 var root: Control
+const Radar := preload("res://ui/street_radar.gd")
+var radar: Radar
 var hud: Control
 var overlay: Control
 var marker: VBoxContainer
@@ -15,6 +17,9 @@ var marker_label: Label
 var location_label: Label
 var objective_label: Label
 var time_label: Label
+var transfer_label: Label
+var transfer_timer: Timer
+var controls: Label
 var hint: Label
 var notice: Label
 var call_label: Label
@@ -65,14 +70,14 @@ func title(resume: bool, actions: Dictionary, warning: String, quiet := true) ->
 	logo.add_theme_color_override("font_shadow_color", Color("#17160f"))
 	logo.add_theme_constant_override("shadow_offset_x", 4)
 	logo.add_theme_constant_override("shadow_offset_y", 5)
-	_label(content, "До получки", 30)
-	_label(content, "Санёк собрал своих. О счёте поговорим потом.", 18, DIM)
+	_label(content, "От подстанции до мэрии", 30)
+	_label(content, "Пятница. Твоя смена на скорой уже началась.", 18, DIM)
 	_space(content, 28)
 	if resume:
 		_button(content, "Продолжить", actions["resume"], true)
 	_button(content, "Новая игра", actions["new_game"], not resume)
 	if actions.has("episode"):
-		_button(content, "Вечер в «До получки»", actions["episode"])
+		_button(content, "Отдельный эпизод · ужин с кентами", actions["episode"])
 	_button(content, "Управление и настройки", actions["help"])
 	if not warning.is_empty():
 		_label(content, warning, 15, AMBER)
@@ -148,7 +153,13 @@ func update_status(place: String, objective: String, date: String, prompt: Strin
 	hint.get_parent().visible = not prompt.is_empty()
 
 
-func update_needs(cash: int, card: int, fullness: float, water := -1, hp := 100, scent := 0) -> void:
+func show_transfer(body: String) -> void:
+	transfer_label.text = body
+	transfer_label.show()
+	transfer_timer.start()
+
+
+func update_needs(cash: int, card: int, fullness: float, water := -1, hp := 100, scent := 0, bearing := "") -> void:
 	money_label.text = "Наличные %s ₽  ·  Карта %s ₽" % [_rubles(cash), _rubles(card)]
 	vitals_label.visible = water >= 0
 	if water >= 0:
@@ -156,10 +167,14 @@ func update_needs(cash: int, card: int, fullness: float, water := -1, hp := 100,
 		vitals_label.modulate = AMBER if water <= 20 or hp <= 35 else PAPER
 	food_bar.visible = fullness >= 0.0
 	food_label.visible = fullness >= 0.0
+	if not bearing.is_empty():
+		vitals_label.tooltip_text = bearing
 	if fullness >= 0.0:
 		var percent := clampi(roundi(fullness * 100.0), 0, 100)
 		food_bar.value = percent
 		food_label.text = "Пустой желудок" if percent == 0 else "Сытость %d%%" % percent
+		if not bearing.is_empty():
+			food_label.text += "   ·   " + bearing
 		food_label.modulate = AMBER if percent <= 20 else PAPER
 
 
@@ -197,6 +212,16 @@ func _build_hud() -> void:
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hud)
+	radar = Radar.new()
+	hud.add_child(radar)
+	radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	radar.clip_contents = true
+	radar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	radar.offset_left = -206
+	radar.offset_top = -177
+	radar.offset_right = -28
+	radar.offset_bottom = -24
+	radar.hide()
 	var objective_box := _plate(hud, Rect2(28, 24, 350, 76))
 	var labels := VBoxContainer.new()
 	objective_box.add_child(labels)
@@ -225,6 +250,13 @@ func _build_hud() -> void:
 	hint_box.offset_bottom = -22
 	hint = _label(hint_box, "", 21)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var key_box := _plate(hud, Rect2())
+	key_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	key_box.offset_left = 28
+	key_box.offset_right = 327
+	key_box.offset_top = -212
+	key_box.offset_bottom = -127
+	controls = _label(key_box, "", 15)
 	var needs := _plate(hud, Rect2())
 	needs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	needs.offset_left = 28
@@ -235,6 +267,13 @@ func _build_hud() -> void:
 	values.add_theme_constant_override("separation", 3)
 	needs.add_child(values)
 	money_label = _label(values, "", 15, PAPER)
+	transfer_label = _label(values, "", 14, AMBER)
+	transfer_label.hide()
+	transfer_timer = Timer.new()
+	transfer_timer.one_shot = true
+	transfer_timer.wait_time = 2.6
+	add_child(transfer_timer)
+	transfer_timer.timeout.connect(transfer_label.hide)
 	vitals_label = _label(values, "", 14, PAPER)
 	food_label = _label(values, "", 15, PAPER)
 	food_bar = ProgressBar.new()

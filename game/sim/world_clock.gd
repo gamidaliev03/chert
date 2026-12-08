@@ -1,0 +1,4 @@
+extends RefCounted
+
+const REAL_SECONDS_PER_DAY := 30.0 * 60.0
+const GAME_MINUTES_PER_SECOND := 1440.0 / REAL_SECONDS_PER_DAY

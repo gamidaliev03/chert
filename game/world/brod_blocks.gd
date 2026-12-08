@@ -75,9 +75,9 @@ func set_hour(hour: float) -> void:
 	var solar := sin((hour-6.)*TAU/24.)
 	_paint.set_shader_parameter("night",1.-smoothstep(-.12,.25,solar))
 
-func set_weather(season: int,wet: bool) -> void:
+func set_weather(season: int,wet: float) -> void:
 	_paint.set_shader_parameter("season",clampi(season,0,3))
-	_paint.set_shader_parameter("wet",1.0 if wet else 0.0)
+	_paint.set_shader_parameter("wet",wet)
 
 func _street(regions, a: Vector2,b: Vector2,width: float) -> void:
 	var from := "brod_junction_%d_%d" % [int(a.x),int(a.y)]

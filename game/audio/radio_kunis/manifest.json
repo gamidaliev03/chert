@@ -5,14 +5,19 @@
     "ident",
     "market",
     "shawarma",
-    "ferry",
+    "shift_change",
     "taxi",
     "jingle",
-    "bridge",
-    "market",
+    "bus_stop",
+    "orchard_bus",
     "purse",
     "ferry",
-    "licensed/backbay"
+    "dispatch",
+    "night_windows",
+    "bridge",
+    "licensed/backbay",
+    "night_chorus",
+    "market"
   ],
   "event_clips": {
     "radio.creditor.overdue": "debt_greeting"
@@ -148,6 +153,72 @@
       "source": "https://commons.wikimedia.org/wiki/File:Backbay_Lounge_(ISRC_USUAN1700068).mp3",
       "license": "https://creativecommons.org/licenses/by/3.0/",
       "modifications": "Первые 42 секунды, плавное начало и окончание, нормализация и моно."
+    },
+    "bus_stop": {
+      "path": "res://audio/radio_kunis/bus_stop.ogg",
+      "title": "Говорит Кунис",
+      "kind": "presenter",
+      "caption": "Говорит Кунис. На конечной водитель ищет владельца синей варежки. Вторая, по его словам, дорогу домой знает.",
+      "duration_seconds": 6.225,
+      "bytes": 49281,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
+    },
+    "night_chorus": {
+      "path": "res://audio/radio_kunis/night_chorus.ogg",
+      "title": "После десяти у моря поют двенадцать караоке",
+      "kind": "presenter",
+      "caption": "После десяти у моря поют двенадцать караоке. Если открыть окна во всех сразу, припев доходит до старой варки.",
+      "duration_seconds": 7.325,
+      "bytes": 51345,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
+    },
+    "dispatch": {
+      "path": "res://audio/radio_kunis/dispatch.ogg",
+      "title": "Для ночной смены дорожников играет эта песня",
+      "kind": "presenter",
+      "caption": "Для ночной смены дорожников играет эта песня. Дежурный передал, что кофе ещё есть, а чистые кружки уже закончились.",
+      "duration_seconds": 8.637,
+      "bytes": 61990,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
+    },
+    "night_windows": {
+      "path": "res://audio/radio_kunis/night_windows.ogg",
+      "title": "Окна над путями",
+      "kind": "music",
+      "caption": "Окна над путями",
+      "duration_seconds": 37.9,
+      "bytes": 81121,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
+    },
+    "shift_change": {
+      "path": "res://audio/radio_kunis/shift_change.ogg",
+      "title": "Смена до гудка",
+      "kind": "music",
+      "caption": "Смена до гудка",
+      "duration_seconds": 33.7,
+      "bytes": 120483,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
+    },
+    "orchard_bus": {
+      "path": "res://audio/radio_kunis/orchard_bus.ogg",
+      "title": "Третий автобус в сады",
+      "kind": "music",
+      "caption": "Третий автобус в сады",
+      "duration_seconds": 28.8,
+      "bytes": 64625,
+      "channels": 1,
+      "sample_rate_hz": 24000,
+      "codec": "vorbis"
     }
   }
 }

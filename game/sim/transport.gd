@@ -82,7 +82,18 @@ func fare(passenger: String, offer: Dictionary) -> int:
 		return 0
 	return int(offer.price)
 
-func buy(passenger: String, from: String, to: String, minute: int) -> bool:
+func seat_invitation(passenger: String, from: String, to: String) -> Dictionary:
+	if passenger != "hero":
+		return {}
+	var offices: Dictionary = ledger.state.get("intercity_contacts", {}).get("referrals", {})
+	var entry: Dictionary = offices.get(from.trim_suffix("_station"), {})
+	if (entry.get("endorsed", false) and not entry.get("seat_used", false)
+		and from == str(entry.origin) + "_station" and to == str(entry.destination) + "_station"):
+		return entry.duplicate()
+	return {}
+
+
+func buy(passenger: String, from: String, to: String, minute: int, invited := false) -> bool:
 	if state.riders.has(passenger):
 		return false
 	var offer := next_trip(from, to, minute)
@@ -95,12 +106,21 @@ func buy(passenger: String, from: String, to: String, minute: int) -> bool:
 		if previous.from != from or previous.to != to:
 			return false
 		offer.paid = previous.paid
+		if previous.has("sponsor"):
+			offer.sponsor = previous.sponsor
 		state.tickets[passenger] = offer
 		return true
-	var price := fare(passenger, offer)
-	if price > 0 and not ledger.transfer(passenger, "transport_" + str(offer.kind), price, str(offer.id)):
+	var invitation := seat_invitation(passenger, from, to) if invited else {}
+	if invited and (invitation.is_empty() or offer.kind != "bus"):
 		return false
-	offer.paid = price
+	var price := fare(passenger, offer)
+	var payer := "jobs" if invited else passenger
+	if price > 0 and not ledger.transfer(payer, "transport_" + str(offer.kind), price, str(offer.id)):
+		return false
+	offer.paid = 0 if invited else price
+	if invited:
+		offer.sponsor = str(invitation.from)
+		ledger.state.intercity_contacts.referrals[invitation.origin].seat_used = true
 	state.tickets[passenger] = offer
 	return true
 
@@ -172,10 +192,13 @@ func disembark(passenger: String, stop: String, minute: int, exit_clear: bool = 
 	if rider.kind == "ferry" and rider.from == "brod_pier":
 		state.entitlements[passenger] = true
 	state.riders.erase(passenger)
-	state.journeys.append({
+	var journey := {
 		"passenger": passenger, "from": rider.from, "to": stop,
 		"minute": minute, "kind": rider.kind, "trip": rider.id,
-	})
+	}
+	if rider.has("sponsor"):
+		journey.sponsor = rider.sponsor
+	state.journeys.append(journey)
 	return true
 
 func arrived_at(passenger: String, stop: String, kind: String, since: int = 0) -> bool:

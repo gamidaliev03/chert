@@ -1,24 +1,28 @@
 extends Control
 
+const LEGEND := "Бирюзовый круг — ты. Янтарное кольцо — отдельные отказы. Красный круг — тебя знает поселение. Нажми на место для подробностей."
 const PAINTING := preload("res://art/atlas/regional_atlas.webp")
 const SEA := Color("#202b28")
 const TRACK := Color(0.95, 0.77, 0.46, 0.76)
 const GOLD := Color("#ffe1a0")
 const INK := Color("#212322")
 const RED := Color("#ff7059")
+const WARNING := Color("#ffba56")
 const HERE := Color("#85e7f5")
 
 var data: Dictionary
-var red_ids: Dictionary
+var standings: Dictionary
+var pin_color := RED
 var debts: Array
 var choose: Callable
 var hero_uv: Vector2
 var show_routes: bool
 
 
-func _init(terrain: Dictionary, reputation: Dictionary, creditors: Array, callback: Callable, here := Vector2.INF, roads_visible := false) -> void:
+func _init(terrain: Dictionary, reputation: Dictionary, creditors: Array, callback: Callable, here := Vector2.INF, roads_visible := false, marker_color := RED) -> void:
+	pin_color = marker_color
 	data = terrain
-	red_ids = reputation
+	standings = reputation
 	debts = creditors
 	choose = callback
 	hero_uv = here
@@ -42,12 +46,16 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	for place: Dictionary in data.get("settlements", []):
 		var at := span.position + Vector2(place.uv) * span.size
-		var marked: bool = red_ids.get(place.id, false)
+		var status := str(standings.get(place.id, "neutral"))
+		var marked := status == "red"
+		var partial := status == "warning"
 		var radius := 4.4 if place.city else 3.0
 		if marked:
 			draw_circle(at, radius + 4.0, Color(0.6, 0.06, 0.03, 0.62), true, -1, true)
 		draw_circle(at, radius + 0.9, INK, true, -1, true)
 		draw_circle(at, radius - 0.8, RED if marked else GOLD, true, -1, true)
+		if partial:
+			draw_arc(at, radius + 2.4, -PI * .5, PI * 1.5, 16, WARNING, 1.8, true)
 		if place.city and debts.is_empty():
 			var title := str(place.name)
 			var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
@@ -63,9 +71,9 @@ func _draw() -> void:
 	for debt: Dictionary in debts:
 		var mark := span.position + Vector2(debt.uv) * span.size
 		var pos := mark + Vector2(-10 + (serial % 3) * 10.0, -8 - floori(serial / 3.0) * 10.0)
-		draw_line(mark, pos, RED, 1.5)
+		draw_line(mark, pos, pin_color, 1.5)
 		draw_circle(pos, 5.7, INK)
-		draw_circle(pos, 4.5, RED)
+		draw_circle(pos, 4.5, pin_color)
 		draw_string(font, pos + Vector2(-3, 3), str(serial + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
 		serial += 1
 

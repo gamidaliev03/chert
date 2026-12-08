@@ -168,8 +168,8 @@ func _post(at: Vector3, height: float, tint: String, street: bool) -> void:
 
 func _pump_house(x: float) -> void:
 	var base := _far_ground(x, 6.8)
-	_box("wall", base + Vector3.UP * 1.38, Vector3(5.86, 2.76, 4.47))
-	_box("pebble", base + Vector3.UP * 0.23, Vector3(6.02, 0.46, 4.64))
+	_box("wall", base + Vector3.UP * 1.38, Vector3(5.86, 2.76, 4.47), true)
+	_box("pebble", base + Vector3.UP * 0.23, Vector3(6.02, 0.46, 4.64), true)
 	_put("roof", "roof", base + Vector3.UP * 3.11, Vector3(6.24, 1.23, 4.85), Basis.IDENTITY)
 	_box("iron", base + Vector3(-2.12, 3.44, -0.82), Vector3(0.28, 1.11, 0.31))
 	for offset in [-1.67, 1.67]:
@@ -178,7 +178,7 @@ func _pump_house(x: float) -> void:
 		_box("iron", base + Vector3(offset, 1.69, 2.362), Vector3(0.047, 0.601, 0.025))
 	_box("timber", base + Vector3(0, 1.02, 2.265), Vector3(0.88, 2.02, 0.107))
 	var landing := Vector3(x - 0.13, WATER + 0.27, float(_far.call(x)) + 0.46)
-	_box("timber", landing, Vector3(2.5, 0.11, 4.39))
+	_box("timber", landing, Vector3(2.5, 0.11, 4.39), true)
 	for side in [-1, 1]:
 		for z in [-1.79, 1.67]:
 			_box("iron", landing + Vector3(side * 1.10, 0.07, z), Vector3(0.109, 0.73, 0.115))
@@ -279,8 +279,10 @@ func _beam(paint: String, first: Vector3, last: Vector3, thickness: float) -> vo
 	_put("box", paint, first.lerp(last, 0.50), Vector3(thickness, first.distance_to(last), thickness), turn)
 
 
-func _box(paint: String, at: Vector3, size: Vector3) -> void:
+func _box(paint: String, at: Vector3, size: Vector3, solid := false) -> void:
 	_put("box", paint, at, size, Basis.IDENTITY)
+	if solid:
+		Solids.box(_footway, at, size)
 
 
 func _put(shape: String, paint: String, at: Vector3, size: Vector3, orientation: Basis) -> void:

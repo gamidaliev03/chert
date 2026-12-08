@@ -121,6 +121,7 @@ func run() -> void:
 		passenger_bus.get_child_count() == 1 and not game.traffic.fleet.has("brod.198"),
 		"Boarding the scheduled bus hands off the one resident and one bus"
 	)
+	await station_queue()
 	game.friday.absolute_minute = 550.
 	game.player.position = game.friday.landscape.stop("lipki_station")
 	game.friday.landscape.follow(game.player.position, true)
@@ -137,3 +138,60 @@ func run() -> void:
 	for i in 4:
 		await process_frame
 	quit(1 if failures else 0)
+
+
+func station_queue() -> void:
+	game.player.position = Vector3(7.1, .05, 161.5)
+	game.friday.landscape.follow(game.player.position, true)
+	await advance(2)
+	for id: String in game.traffic.fleet.keys():
+		game.traffic._remove(id, false)
+	game.traffic._check = 1000.0
+	var leader := line_fixture("brod.196", 142.0)
+	var follower := line_fixture("brod.197", 128.0)
+	var min_gap := INF
+	for _frame in 330:
+		await advance(1)
+		var gap: float = leader.body.position.z - follower.body.position.z
+		gap -= (leader.body.length_m + follower.body.length_m) * .5
+		min_gap = minf(min_gap, gap)
+	check(
+		leader.speed < .12 and follower.speed < .12 and follower.halt == "queue",
+		"The driver and follower stop one after another when a pedestrian blocks Sadovaya"
+	)
+	check(min_gap >= .65 and min_gap < 2.0, "A physical gap remains between the two stopped coaches")
+	var halted: float = follower.body.position.z
+	game.player.position.x = 1.0
+	await advance(204)
+	var resumed: float = follower.body.position.z - halted
+	check(resumed > 6.0, "The queue moves again after the crossing clears")
+	print("Sadovaya queue: minimum bumper gap %.2f m, follower advanced %.2f m in 3.4 s" % [min_gap, resumed])
+
+	var camera := Camera3D.new()
+	game.add_child(camera)
+	camera.position = Vector3(7.1, 3.4, 128.0)
+	camera.look_at(leader.body.position + Vector3.UP, Vector3.UP)
+	camera.make_current()
+	check(game.traffic._visible_from_camera(leader.body.position), "The visible vehicle is in frame")
+	game.traffic._select(game.player.position, 1081.0)
+	check(game.traffic.fleet.has("brod.196"), "End of shift keeps a visible driver present")
+	camera.look_at(camera.position + Vector3.FORWARD, Vector3.UP)
+	game.traffic._select(game.player.position, 1081.0)
+	check(not game.traffic.fleet.has("brod.196"), "An off-shift driver can leave after a blind turn")
+	camera.queue_free()
+
+
+func line_fixture(id: String, z: float) -> Dictionary:
+	var duty: Dictionary = Traffic.Duties.RUNS[id]
+	var curve := Traffic.Routes.make(game.friday.landscape, duty.line)
+	var road_car := Traffic.Vehicle.new()
+	road_car.build(id, duty, false)
+	game.traffic.add_child(road_car)
+	var item := {
+		"body": road_car, "curve": curve, "at": curve.get_closest_offset(Vector3(7.1, .055, z)),
+		"leg": duty.line, "speed": duty.pace, "sensor": 0.0, "clearance": 36.0,
+		"halt": "", "hold": 0.0, "stop": -1, "calls": PackedFloat32Array(),
+	}
+	game.traffic.fleet[id] = item
+	game.traffic._place(item, item.at)
+	return item

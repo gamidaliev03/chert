@@ -149,14 +149,17 @@ func searches() -> Array[Dictionary]:
 			found.append(debt.search.duplicate(true))
 	return found
 
-func remember_where(creditor: String, place: String, source: String, kind: String = "last_seen") -> bool:
+func remember_where(creditor: String, place: String, source: String, kind: String = "last_seen", position: Array = []) -> bool:
 	if creditor.is_empty() or place.is_empty() or source.is_empty() or not DISPLAY.has(kind):
 		return false
+	var sighting := {"place": place, "source": source, "kind": kind, "seen_at": int(state.minute)}
+	if position.size() == 3:
+		sighting.at = position.duplicate()
 	var previous: Dictionary = state.leads.get(creditor, {})
 	if previous.get("kind") == "home" and kind != "home":
-		previous.latest = {"place": place, "source": source, "kind": kind, "seen_at": int(state.minute)}
+		previous.latest = sighting
 	else:
-		state.leads[creditor] = {"place": place, "source": source, "kind": kind, "seen_at": int(state.minute)}
+		state.leads[creditor] = sighting
 	return true
 
 func queued() -> Array:
@@ -323,9 +326,14 @@ func _update_search(debt: Dictionary) -> void:
 		if search.is_empty():
 			debt.search = {"phase": "no_lead", "place": "", "creditor": debt.creditor, "obligation": debt.id}
 		return
-	if search.is_empty() or search.phase == "no_lead" or int(lead.seen_at) > int(search.get("lead_at", -1)):
+	var updated := int(lead.seen_at) > int(search.get("lead_at", -1))
+	var same_minute := int(lead.seen_at) == int(search.get("lead_at", -1))
+	var new_position: bool = lead.place != search.get("place", "") or lead.get("at", []) != search.get("at", [])
+	if search.is_empty() or search.phase == "no_lead" or updated or (same_minute and new_position):
 		search = {"phase": "en_route", "place": lead.place, "source": lead.source, "kind": lead.kind,
 			"creditor": debt.creditor, "obligation": debt.id, "started": int(state.minute), "lead_at": int(lead.seen_at)}
+		if lead.has("at"):
+			search.at = lead.at.duplicate()
 		debt.search = search
 	var elapsed := int(state.minute) - int(search.started)
 	if elapsed >= 60:

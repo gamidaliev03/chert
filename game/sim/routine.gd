@@ -20,6 +20,7 @@ func _init(shared: Dictionary) -> void:
 		"minute": int(state.get("minute", 480)), "visit": {}, "visits": [],
 	})
 
+	body.get_or_add("intoxication", float(body.alcohol) * .65)
 	body.get_or_add("water", FULL_WATER)
 	body.get_or_add("hp", 100.0)
 	body.get_or_add("vital_minute", -1)
@@ -61,6 +62,7 @@ func advance(minute: int, exertion := 0.0) -> void:
 		body.clothes = minf(100.0, float(body.clothes) + elapsed * 0.028)
 		body.mouth = minf(100.0, float(body.mouth) + elapsed * 0.063)
 		body.alcohol = maxf(0.0, float(body.alcohol) - elapsed * 0.18)
+		body.intoxication = maxf(0.0, float(body.intoxication) - elapsed * .34)
 	var visit: Dictionary = body.visit
 	if not visit.is_empty() and not visit.get("checked", false) and minute >= int(visit.until):
 		visit.checked = true
@@ -82,11 +84,29 @@ func apply(action: String) -> bool:
 			body.clothes = 0.0
 		"brush":
 			body.mouth = 0.0
-		"drink":
-			body.alcohol = minf(100.0, float(body.alcohol) + 35.0)
+		"drink", "beer", "wine":
+			body.alcohol = minf(100.0, float(body.alcohol) + (26.0 if action == "beer" else 35.0))
+			body.intoxication = minf(100.0, float(body.intoxication) + (21.0 if action == "beer" else 34.0))
+		"smoke":
+			body.mouth = minf(100.0, float(body.mouth) + 20.0)
+			body.clothes = minf(100.0, float(body.clothes) + 8.0)
 		_:
 			return false
 	return true
+
+
+func bearing() -> String:
+	if float(body.intoxication) >= 60.0:
+		return "Шатает"
+	if float(body.intoxication) >= 15.0:
+		return "Навеселе"
+	if float(body.hp) < 30.0:
+		return "Тяжело идти"
+	if scent() >= 68.0:
+		return "Резкий запах"
+	if maxf(float(body.skin), float(body.clothes)) < 18.0 and float(body.mouth) < 18.0:
+		return "Опрятен"
+	return "На ногах"
 
 
 func scent() -> float:
@@ -105,6 +125,7 @@ func phone_line() -> String:
 	var body_line := "Пот %d%% · Одежда %d%% · Дыхание %d%% · Перегар %d%%" % [
 		int(body.skin), int(body.clothes), int(body.mouth), int(body.alcohol),
 	]
+	body_line += "\n%s · Опьянение %d%%" % [bearing(), roundi(float(body.intoxication))]
 	var visit: Dictionary = body.visit
 	if not visit.is_empty() and not visit.get("checked", false):
 		body_line += "\nВизит приставов · день %d, 18:00–20:00." % (int(visit.from) / DAY + 1)

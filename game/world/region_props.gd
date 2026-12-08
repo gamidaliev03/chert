@@ -7,6 +7,11 @@ const Terrain := preload("res://world/region_terrain.gd")
 const BUS_SHELTER := preload("res://world/models/stop_sadovaya.glb")
 const AUTHORED_BIRCH := preload("res://art/canon_grove/birch.tscn")
 const AUTHORED_PINE := preload("res://art/canon_grove/pine.tscn")
+const RURAL := preload("res://world/rural_material.gdshader")
+const HOUSE_ATLAS := preload("res://art/canon_home/home_house_atlas.png")
+const LOAM := preload("res://art/canon_sky/road_verge.webp")
+const RURAL_FINISHES := {"siding": 0, "roof": 1, "masonry": 2, "garden": 3}
+const COTTAGE_COATS := ["green", "cottage_blue", "clay", "cottage_ochre", "cottage_gray", "cottage_red"]
 const COATS := {
 	"slate": "#5e6561", "tin": "#797b73", "forest": "#56674e", "canopy": "#68805a",
 	"light_leaf": "#7b8c68", "needle": "#485f54", "reed": "#968958", "bark": "#66594a",
@@ -17,6 +22,10 @@ const COATS := {
 	"tomato": "#a96a4e", "light_wood": "#ad8864", "paper": "#e2d5b3", "paint": "#827273",
 	"dark": "#3f4541", "waterline": "#6b6351", "cow": "#b7a798", "brown": "#806f61",
 	"field": "#9b905c", "grape": "#786454", "plaza_paving": "#8e9289",
+	"cottage_blue": "#659099", "cottage_ochre": "#b89a68", "cottage_gray": "#9b9d86", "cottage_red": "#986653",
+	"roof_rust": "#775348", "roof_pine": "#58685b", "roof_zinc": "#737d79",
+	"garden_soil": "#79614a", "seed_row": "#7e674e", "picket": "#988268", "picket_gray": "#777b6f",
+	"window_trim": "#cbb792", "window_dark": "#545c58", "window_soft": "#918574",
 }
 const TOWN_COATS := {
 	"yar": "green", "plyos": "snow", "tumannyi_log": "oxide", "bereg": "yellow",
@@ -31,6 +40,11 @@ var _trunk := CylinderMesh.new()
 var _materials := {}
 var _plant_batches := PlantBatches.new()
 var _common_paint := StandardMaterial3D.new()
+var _rural_paints := {}
+var _wet_ground := 0.0
+var _season := -1
+var _yard_ground: SurfaceTool
+var _yard_triangles := 0
 var _home_scene: PackedScene
 var _data := {}
 var _rng := RandomNumberGenerator.new()
@@ -62,6 +76,8 @@ func build(tile: Vector2i, parent: Node3D, parcels: Array, roads: Array, terrain
 				if RegionalHome.includes_household(info.id, info.address.get("residents", [])):
 					if not _authored_home(base, info):
 						_house(base, info)
+			"lavatory":
+				_lavatory(base)
 			"stop":
 				_stop(base, info.name)
 			"landmark":
@@ -125,6 +141,9 @@ func _begin_group(parent: Node3D, terrain: Terrain) -> void:
 	_current = parent
 	_terrain = terrain
 	_data.clear()
+	_yard_ground = SurfaceTool.new()
+	_yard_ground.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_yard_triangles = 0
 	_body = StaticBody3D.new()
 	_body.name = "ParcelCollision"
 	parent.add_child(_body)
@@ -132,6 +151,14 @@ func _begin_group(parent: Node3D, terrain: Terrain) -> void:
 
 func _finish_group() -> void:
 	_flush()
+	if _yard_triangles > 0:
+		_yard_ground.generate_normals()
+		_yard_ground.index()
+		var plots := MeshInstance3D.new()
+		plots.mesh = _yard_ground.commit()
+		plots.material_override = _rural_paint("garden")
+		plots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_current.add_child(plots)
 	_current = null
 	_body = null
 
@@ -230,14 +257,18 @@ func _tree(base: Vector3, size: float, conifer: bool) -> void:
 func _house(base: Vector3, entry: Dictionary) -> void:
 	var address: Dictionary = entry.address
 	var name: String = address.settlement
-	var paint: String = TOWN_COATS.get(name, ["green", "clay", "blue", "yellow"][int(entry.index) % 4])
-	var width := 6.42 + fmod(float(entry.index), 4.0) * 0.38
+	var index := int(entry.index)
+	var paint: String = COTTAGE_COATS[(index + int(index / 5)) % COTTAGE_COATS.size()]
+	if index % 5 == 3 and TOWN_COATS.has(name):
+		paint = str(TOWN_COATS[name])
+	var width := 6.42 + fmod(float(index), 4.0) * 0.38
 	var depth := 7.42
 	var height := 2.82 + fmod(float(entry.index), 3.0) * 0.19
-	_cabin(base, width, depth, height, paint, true)
+	_cabin(base, width, depth, height, paint, true, index)
 	_text("%s, %d" % [address.street, int(address.number)], base + Vector3(0.97, 1.84, depth * 0.5 + 0.064), 0.0067, 14, "#eadcb9")
 	if int(entry.index) % 4 == 0:
 		_box("light_wood", base + Vector3(-width * 0.37, 0.45, depth * 0.56), Vector3(0.81, 0.58, 0.42))
+	_cottage_yard(base, width, depth, index)
 
 
 func _authored_home(base: Vector3, parcel: Dictionary) -> bool:
@@ -245,17 +276,11 @@ func _authored_home(base: Vector3, parcel: Dictionary) -> bool:
 		_home_scene = load(RegionalHome.HOME_SCENE) as PackedScene
 	if _home_scene == null:
 		return false
-	var highest := base.y
-	var lowest := base.y
-	for x in [-3.08, 0.0, 3.08]:
-		for z in [-3.55, 0.0, 3.55]:
-			var floor_y := _terrain.footing(base.x + x, base.z + z)
-			highest = maxf(highest, floor_y)
-			lowest = minf(lowest, floor_y)
+	var heights := _footprint_heights(base, Vector2(6.44, 7.38))
 	var knock_y := _terrain.footing(base.x, base.z + RegionalHome.PORCH_Z)
-	base.y = maxf(base.y, highest - 0.080)
-	var skirt_depth := maxf(0.12, base.y - lowest + 0.04)
-	_box("oxide", base + Vector3.DOWN * skirt_depth * 0.5, Vector3(6.44, skirt_depth, 7.38))
+	base.y = maxf(base.y, heights.y - 0.080)
+	var skirt_depth := maxf(0.12, base.y - heights.x + 0.04)
+	_box("oxide", base + Vector3.DOWN * skirt_depth * 0.5, Vector3(6.44, skirt_depth, 7.38), true)
 	var home := _home_scene.instantiate() as Node3D
 	home.position = base
 	var address: Dictionary = parcel.address
@@ -286,19 +311,127 @@ func _home_path(base: Vector3) -> void:
 	_body.add_child(shape)
 
 
-func _cabin(base: Vector3, width: float, depth: float, height: float, paint: String, collision := true) -> void:
-	_box("oxide", base + Vector3(0, 0.05, 0), Vector3(width * 1.041, 0.31, depth * 1.031))
-	_box(paint, base + Vector3(0, height * 0.48, 0), Vector3(width, height, depth), collision)
-	_stamp("roof", "slate", base + Vector3(0, height + 0.43, 0), Vector3(width * 1.10, 1.34, depth * 1.11), 0.0)
-	_box("tin", base + Vector3(0, height - 0.089, 0), Vector3(width * 1.09, 0.11, depth * 1.09))
-	_box("oxide", base + Vector3(width * 0.25, height + 0.69, -depth * 0.23), Vector3(0.51, 0.92, 0.66))
-	_box("slate", base + Vector3(width * 0.25, height + 1.16, -depth * 0.23), Vector3(0.62, 0.091, 0.76))
+func _cabin(base: Vector3, width: float, depth: float, height: float, paint: String, collision := true, variant := 0) -> void:
+	var footing := Vector2(width * 1.041, depth * 1.031)
+	var heights := _footprint_heights(base, footing)
+	var top := base.y + 0.205
+	var bottom := minf(base.y - 0.105, heights.x - 0.075)
+	_box("oxide", Vector3(base.x, (top + bottom) * 0.5, base.z), Vector3(footing.x, top - bottom, footing.y), collision, "masonry")
+	_box(paint, base + Vector3(0, height * 0.48, 0), Vector3(width, height, depth), collision, "siding")
+	var roof_colors := ["roof_zinc", "roof_rust", "roof_pine", "slate"]
+	var roof_color: String = roof_colors[(variant + 1) % roof_colors.size()]
+	var rise := 1.34 + float(variant % 3) * 0.13
+	_stamp("roof", roof_color, base + Vector3(0, height - .24 + rise * .5, 0), Vector3(width * 1.12, rise, depth * 1.11), 0.0, "roof")
+	_box("tin", base + Vector3(0, height - 0.089, 0), Vector3(width * 1.09, 0.11, depth * 1.09), false, "siding")
+	_box(roof_color, base + Vector3(0, height - .22 + rise, 0), Vector3(0.21, 0.081, depth * 1.12), false, "roof")
+	var chimney := base + Vector3(width * (-.24 if variant % 2 else .25), height + .86 + float(variant % 3) * .13, -depth * .23)
+	_box("oxide", chimney, Vector3(0.52, 1.25, 0.65), false, "masonry")
+	_box("dark", chimney + Vector3.UP * .64, Vector3(0.64, .12, .77), false, "roof")
 	_box("plank", base + Vector3(0, 1.04, depth * 0.5 + 0.048), Vector3(1.08, 2.08, 0.091))
 	_box("dark", base + Vector3(0, 1.13, depth * 0.5 + 0.099), Vector3(0.88, 1.86, 0.047))
 	_box("lane", base + Vector3(0.36, 0.94, depth * 0.5 + 0.133), Vector3(0.069, 0.11, 0.061))
 	for side in [-1.0, 1.0]:
 		var x: float = side * width * 0.33
-		_window(base + Vector3(x, height * 0.56, depth * 0.5 + 0.076), 1.08, 0.98)
+		var window := base + Vector3(x, height * 0.56, depth * 0.5 + 0.076)
+		_box("window_trim", window, Vector3(1.25, 1.16, .092), false, "siding")
+		_box("window_dark", window + Vector3(0.0, 0.0, .056), Vector3(1.04, .96, .035))
+		_box("window_soft", window + Vector3(.28, 0.0, .081), Vector3(.45, .91, .018))
+		_box("window_trim", window + Vector3(-.012, .0, .095), Vector3(.047, .97, .058), false, "siding")
+		_box("window_trim", window + Vector3(0.0, .59, .043), Vector3(1.33, .104, .11), false, "siding")
+		_box("light_wood", window + Vector3(0.0, -.60, .064), Vector3(1.34, .12, .18), false, "siding")
+		if variant % 3 == 1:
+			_box("cottage_gray", window + Vector3(side * .73, 0, .05), Vector3(.22, 1.01, .10), false, "siding")
+	_box("light_wood", base + Vector3(0.0, 2.14, depth * .5 + .10), Vector3(1.26, .095, .12), false, "siding")
+
+
+func _footprint_heights(base: Vector3, size: Vector2) -> Vector2:
+	var center := Vector2(base.x, base.z)
+	var half := size * 0.5
+	var outline := PackedVector2Array([center - half, center + Vector2(half.x, -half.y),
+		center + half, center + Vector2(-half.x, half.y)])
+	var heights := Vector2(base.y, base.y)
+	for piece: PackedVector2Array in Terrain.ground_facets(outline):
+		for point: Vector2 in piece:
+			var y := _terrain.footing(point.x, point.y)
+			heights.x = minf(heights.x, y)
+			heights.y = maxf(heights.y, y)
+	return heights
+
+
+func _cottage_yard(base: Vector3, width: float, depth: float, variant: int) -> void:
+	var xz := Vector2(base.x, base.z)
+	var porch := xz + Vector2(0.0, depth * 0.5 + 1.05)
+	_yard_patch(porch, Vector2(.72, 1.36), Color("#aa9575"))
+	if variant % 6 == 5:
+		return
+	var paint := "picket" if variant % 3 != 0 else "picket_gray"
+	var fence_z := depth * 0.5 + 1.04 + sin(variant * 1.71) * .34
+	for side in [-1.0, 1.0]:
+		if variant % 4 == 2 and side < 0.0:
+			continue
+		var from := xz + Vector2(side * 1.46, fence_z)
+		var to := xz + Vector2(side * (width * 0.63), fence_z + .19 * side)
+		_yard_fence(from, to, variant, paint)
+	if variant % 4 != 1:
+		var beds := xz - Vector2(.39 * sin(float(variant)), depth * .5 + 2.48)
+		_yard_patch(beds, Vector2(2.14, 1.59), Color(COATS.garden_soil))
+		for row in 3:
+			var row_z := beds.y - 1.04 + row * .98
+			_yard_patch(Vector2(beds.x, row_z), Vector2(1.91, .26), Color(COATS.seed_row))
+			for seed_index in 8:
+				if (variant + row * 3 + seed_index) % 11 == 0:
+					continue
+				var plant_x := beds.x - 1.65 + seed_index * .46
+				var ground := _terrain.footing(plant_x, row_z)
+				var size := .13 + .043 * float((variant + seed_index * 3) % 4)
+				_stamp("leaf", "field" if row == 1 else "canopy", Vector3(plant_x, ground + size * .48, row_z), Vector3(size * 1.68, size, size * 1.42), seed_index * 1.39)
+	if variant % 3 == 0:
+		var rear := xz - Vector2(0, depth * .5 + 4.16)
+		_yard_fence(rear + Vector2(-width * .48, .14), rear + Vector2(width * .51, -.33), variant + 3, paint)
+		var side := xz + Vector2(-width * .65, -.36)
+		_yard_patch(side, Vector2(.63, 1.95), Color(COATS.garden_soil))
+		for row in 5:
+			var z := side.y - 1.58 + row * .78
+			var y := _terrain.footing(side.x, z)
+			_stamp("leaf", "light_leaf", Vector3(side.x, y + .11, z), Vector3(.46, .25, .36), float(row))
+	if variant % 7 == 5:
+		var tree_at := xz + Vector2(-width - 2.2, -depth * .9)
+		var tree: Node3D = AUTHORED_BIRCH.instantiate()
+		tree.get_node("TrunkBody").free()
+		tree.position = Vector3(tree_at.x, _terrain.footing(tree_at.x, tree_at.y) - .055, tree_at.y)
+		tree.scale = Vector3.ONE * (.49 + float(variant % 3) * .06)
+		tree.rotation.y = variant * 1.11
+		_current.add_child(tree)
+
+
+func _yard_fence(from: Vector2, to: Vector2, variant: int, paint: String) -> void:
+	var count := maxi(2, ceili(from.distance_to(to) / .36))
+	for index in range(count + 1):
+		if (index + variant) % 9 == 6:
+			continue
+		var plan := from.lerp(to, float(index) / float(count))
+		var ground := _terrain.footing(plan.x, plan.y)
+		var height := .52 + sin(float(variant + index * 2)) * .11
+		var yaw := sin(float(index * 3 + variant)) * .14
+		var point := Vector3(plan.x, ground + height * .49, plan.y)
+		var tilt := Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, .06 * sin(float(index * 2 + variant)))
+		_record("box", paint, point, Vector3(.161, height, .061), tilt, "siding")
+		if index % 3 == 0 and index < count:
+			var end := from.lerp(to, float(mini(index + 3, count)) / float(count))
+			var target := Vector3(end.x, _terrain.footing(end.x, end.y) + .31, end.y)
+			_beam(point + Vector3.UP * (.31 - height * .49), target, .052, paint)
+
+
+func _yard_patch(center: Vector2, half: Vector2, tint: Color) -> void:
+	var outline := PackedVector2Array([center - half, center + Vector2(half.x, -half.y),
+		center + half, center + Vector2(-half.x, half.y)])
+	for piece: PackedVector2Array in Terrain.ground_facets(outline):
+		var indices := Geometry2D.triangulate_polygon(piece)
+		_yard_triangles += floori(indices.size() / 3.0)
+		for index: int in indices:
+			var plan := piece[index]
+			_yard_ground.set_color(tint)
+			_yard_ground.add_vertex(Vector3(plan.x, _terrain.footing(plan.x, plan.y) + .024, plan.y))
 
 
 func _window(at: Vector3, width: float, height: float) -> void:
@@ -610,6 +743,17 @@ func _fence(at: Vector3, length: float, follow_z: bool) -> void:
 			_beam(p + Vector3.UP * y, next + Vector3.UP * y, 0.067, "fence")
 
 
+func _lavatory(base: Vector3) -> void:
+	# The open porch sits beside the solid tiled room and ticket window.
+	_box("lime",base+Vector3(-.87,1.26,0),Vector3(2.08,2.52,2.75),true,"masonry")
+	_box("green",base+Vector3(.64,1.27,-1.32),Vector3(1.2,2.54,.18),true,"siding")
+	_box("slate",base+Vector3(0,2.64,0),Vector3(4,.24,3.23),true,"roof")
+	_box("blue",base+Vector3(-.84,1.43,1.39),Vector3(1.22,.82,.085))
+	_box("light_wood",base+Vector3(-.84,1.01,1.5),Vector3(1.42,.12,.4))
+	_box("green",base+Vector3(1.56,1.2,1.35),Vector3(.12,2.4,.12),true)
+	_box("sign",base+Vector3(.1,2.19,1.43),Vector3(3.15,.53,.12))
+	_text("ТУАЛЕТ   ·   30 ₽",base+Vector3(.1,2.2,1.51),.009,33,"#f1e8ce")
+
 func _post(at: Vector3, title: String) -> void:
 	_box("dark", at + Vector3(0, 0.96, 0), Vector3(0.054, 1.94, 0.068), true)
 	_box("sign", at + Vector3(0, 1.82, 0.032), Vector3(2.31, 0.35, 0.073), true)
@@ -629,8 +773,8 @@ func _text(title: String, at: Vector3, scale_factor: float, size: int, tint: Str
 	_current.add_child(label)
 
 
-func _box(paint: String, at: Vector3, size: Vector3, collision := false) -> void:
-	_stamp("box", paint, at, size, 0.0)
+func _box(paint: String, at: Vector3, size: Vector3, collision := false, finish := "") -> void:
+	_stamp("box", paint, at, size, 0.0, finish)
 	if collision:
 		var shape := CollisionShape3D.new()
 		var block := BoxShape3D.new()
@@ -652,15 +796,15 @@ func _beam(a: Vector3, b: Vector3, width: float, coat: String, solid := false) -
 		Solids.segment(_body,a,b,width)
 
 
-func _stamp(kind: String, paint: String, at: Vector3, size: Vector3, yaw: float) -> void:
-	_record(kind, paint, at, size, Basis(Vector3.UP, yaw))
+func _stamp(kind: String, paint: String, at: Vector3, size: Vector3, yaw: float, finish := "") -> void:
+	_record(kind, paint, at, size, Basis(Vector3.UP, yaw), finish)
 
 
-func _record(kind: String, paint: String, at: Vector3, size: Vector3, basis: Basis) -> void:
+func _record(kind: String, paint: String, at: Vector3, size: Vector3, basis: Basis, finish := "") -> void:
 	var seasonal: bool = paint in ["forest", "canopy", "light_leaf", "needle", "field"]
 	var surface := paint if seasonal else ""
-	var key := kind + "|" + surface
-	var record: Dictionary = _data.get_or_add(key, {"kind": kind, "paint": surface, "poses": [], "colors": []})
+	var key := kind + "|" + surface + "|" + finish
+	var record: Dictionary = _data.get_or_add(key, {"kind": kind, "paint": surface, "poses": [], "colors": [], "finish": finish})
 	record.poses.append(Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at))
 	if not seasonal:
 		record.colors.append(Color(COATS[paint]))
@@ -681,12 +825,21 @@ func _flush() -> void:
 			"trunk":
 				mesh = _trunk
 		var paint: Material = _common_paint if str(record.paint).is_empty() else _material(record.paint)
+		if not str(record.finish).is_empty():
+			paint = _rural_paint(str(record.finish))
 		if record.kind == "boulder":
 			paint = Solids.rock_material()
 		_plant_batches.add(_current, mesh, far_mesh, record.poses, record.colors, paint, false)
 
 
-func set_weather(season: int) -> void:
+func set_weather(season: int, wet: float) -> void:
+	if not is_equal_approx(_wet_ground, wet):
+		_wet_ground = wet
+		for paint: ShaderMaterial in _rural_paints.values():
+			paint.set_shader_parameter("wet", wet)
+	if season == _season:
+		return
+	_season = season
 	for key: String in ["forest", "canopy", "light_leaf", "needle", "field"]:
 		var original := Color(COATS[key])
 		var value := original
@@ -706,3 +859,15 @@ func _material(name: String) -> StandardMaterial3D:
 		mat.roughness = 1.0
 		_materials[name] = mat
 	return _materials[name]
+
+
+func _rural_paint(finishing: String) -> ShaderMaterial:
+	if not _rural_paints.has(finishing):
+		var material := ShaderMaterial.new()
+		material.shader = RURAL
+		material.set_shader_parameter("atlas", HOUSE_ATLAS)
+		material.set_shader_parameter("loam", LOAM)
+		material.set_shader_parameter("finish", RURAL_FINISHES[finishing])
+		material.set_shader_parameter("wet", _wet_ground)
+		_rural_paints[finishing] = material
+	return _rural_paints[finishing]

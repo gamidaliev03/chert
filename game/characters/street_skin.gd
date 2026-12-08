@@ -83,7 +83,7 @@ func walk_at(speed: float, distance_squared: float, delta: float) -> void:
 	# Translation and turning remain frame-accurate. Beyond conversational range
 	# a pedestrian's small arm and foot movements can update at animation cadence.
 	_pose_elapsed += delta
-	if distance_squared > 16.0 * 16.0 and _pose_elapsed < 1.0 / 30.0:
+	if distance_squared > 16.0 * 16.0 and _pose_elapsed < 1.0 / (12.0 if distance_squared > 34.0 * 34.0 else 20.0):
 		return
 	pose(speed, false, _pose_elapsed)
 	_pose_elapsed = 0.0

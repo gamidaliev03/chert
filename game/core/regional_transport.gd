@@ -48,6 +48,8 @@ func panel(stop_id: String) -> bool:
 		body = "Билет до %s. Отправление в %s. Прибытие в %s." % [
 			_label(trip.to), _clock(int(trip.depart)), _clock(int(trip.arrive)),
 		]
+		if trip.has("sponsor"):
+			body += " Место согласовано с проходной."
 		match str(status.phase):
 			"boarding":
 				rows.append(["Сесть на рейс", _board.bind(stop_id)])
@@ -58,9 +60,13 @@ func panel(stop_id: String) -> bool:
 	elif status.is_empty():
 		for trip in tickets.trips(stop_id, now):
 			if _complete_route(trip):
-				rows.append(["%s   ·   %s   ·   %d ₽" % [
-					_label(trip.to), _clock(int(trip.depart)), tickets.fare(HERO, trip),
-				], _buy.bind(stop_id, trip.to)])
+				if trip.kind == "bus" and not tickets.seat_invitation(HERO, stop_id, str(trip.to)).is_empty():
+					rows.append(["%s · %s · место от проходной" % [_label(trip.to), _clock(int(trip.depart))],
+						_buy.bind(stop_id, trip.to, true)])
+				else:
+					rows.append(["%s   ·   %s   ·   %d ₽" % [
+						_label(trip.to), _clock(int(trip.depart)), tickets.fare(HERO, trip),
+					], _buy.bind(stop_id, trip.to)])
 		if rows.is_empty():
 			body = "Ближайших рейсов здесь пока нет."
 	else:
@@ -134,9 +140,9 @@ func dispose() -> void:
 	if is_instance_valid(game.player) and is_instance_valid(game.player.visual):
 		game.player.visual.show()
 
-func _buy(from: String, to: String) -> void:
+func _buy(from: String, to: String, invited := false) -> void:
 	var trip := tickets.next_trip(from, to, _minute())
-	if trip.is_empty() or not _complete_route(trip) or not tickets.buy(HERO, from, to, _minute()):
+	if trip.is_empty() or not _complete_route(trip) or not tickets.buy(HERO, from, to, _minute(), invited):
 		game.hud.message("Билет не выдали. Проверь деньги и рейс.")
 	else:
 		game.sound.effect("terminal")

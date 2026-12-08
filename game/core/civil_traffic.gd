@@ -7,6 +7,7 @@ const Transport := preload("res://sim/transport.gd")
 const VISIBLE := 142.0
 const REMOVE := 174.0
 const SAFE_SPAWN := 32.0
+const TRAFFIC_BUFFER := .9
 const MAX_ACTIVE := 4
 var fleet := {}
 var _curves := {}
@@ -109,7 +110,9 @@ func _select(hero: Vector3, now: float) -> void:
 			possible = false
 		if fleet.has(id):
 			var current: Dictionary = fleet[id]
-			if not possible or hero.distance_squared_to(current.body.position) > REMOVE * REMOVE:
+			var at: Vector3 = current.body.global_position
+			var far_away := hero.distance_squared_to(at) > REMOVE * REMOVE
+			if (not possible or far_away) and not _visible_from_camera(at):
 				_remove(id, true)
 				continue
 			_remember(id, current)
@@ -146,6 +149,7 @@ func _select(hero: Vector3, now: float) -> void:
 		if (
 			d2 > VISIBLE * VISIBLE
 			or d2 < SAFE_SPAWN * SAFE_SPAWN
+			or _visible_from_camera(point)
 			or not _spawn_clear(point, curve, at, run)
 		):
 			continue
@@ -176,6 +180,22 @@ func _select(hero: Vector3, now: float) -> void:
 			travel.calls = _calls[run.line]
 		fleet[id] = travel
 		_place(travel, at)
+
+
+func _visible_from_camera(at: Vector3) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or at.distance_squared_to(camera.global_position) > 350.0 * 350.0:
+		return false
+	# Check the roof and centre independently so a fence or turn cannot hide a visible cab.
+	var space := get_world_3d().direct_space_state
+	for height in [1.05, 1.95]:
+		var target := at + Vector3.UP * float(height)
+		if not camera.is_position_in_frustum(target):
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(camera.global_position, target, 1)
+		if space.intersect_ray(ray).is_empty():
+			return true
+	return false
 
 
 func _path(run: Dictionary, now: float) -> Dictionary:
@@ -254,7 +274,7 @@ func _move(item: Dictionary, delta: float, hero: Vector3) -> void:
 	if item.sensor <= 0.:
 		item.sensor = .16 if hero.distance_squared_to(body.position) < 1800. else .28
 		item.clearance = _gap(item)
-	var target := minf(body.pace, sqrt(2. * 5.6 * maxf(0., float(item.clearance) - .65)))
+	var target := minf(body.pace, sqrt(2. * 4.6 * maxf(0., float(item.clearance) - TRAFFIC_BUFFER)))
 	if body.kind == "bus":
 		target = minf(target, sqrt(2. * 4.2 * maxf(0., length - float(item.at))))
 		if _clock < float(item.depart):
@@ -275,13 +295,23 @@ func _move(item: Dictionary, delta: float, hero: Vector3) -> void:
 		else:
 			target = minf(target, sqrt(2. * 4.1 * remaining))
 	var after := move_toward(speed, target, (8. if target < speed else 2.15) * delta)
-	var hop := minf(after * delta, maxf(0., float(item.clearance) - .45))
-	var next := float(item.at) + hop
+	var old_at := float(item.at)
+	var hop := minf(after * delta, maxf(0., float(item.clearance) - TRAFFIC_BUFFER))
+	var docking := false
 	if not item.calls.is_empty() and remaining <= maxf(.08, hop):
-		next = float(item.calls[item.stop])
+		docking = remaining <= float(item.clearance) - TRAFFIC_BUFFER
+		if docking:
+			hop = remaining
+	var next := minf(length, old_at + hop) if body.kind == "bus" else fposmod(old_at + hop, length)
+	if hop > 0.0 and not _can_occupy(body, curve, next):
+		item.halt = "queue"
+		next = old_at
+		hop = 0.
+		after = 0.
+		docking = false
+	if docking:
 		item.hold = _clock + (7. if body.kind == "bread" else 4.)
 		item.stop = (int(item.stop) + 1) % item.calls.size()
-		hop = remaining
 		after = 0.
 	if body.kind == "bus":
 		next = minf(length, next)
@@ -328,6 +358,39 @@ func _move(item: Dictionary, delta: float, hero: Vector3) -> void:
 	body.animate(hop, hero.distance_to(body.position), target < .4 or after < speed - .02)
 
 
+func _can_occupy(body: Vehicle, curve: Curve3D, along: float) -> bool:
+	var at := curve.sample_baked(along)
+	var axis := _direction(curve, along)
+	var forward := Vector2(axis.x, axis.z).normalized()
+	for entry: Dictionary in fleet.values():
+		var other: Vehicle = entry.body
+		if other == body or at.distance_squared_to(other.position) > 8.0 * 8.0:
+			continue
+		var offset := other.position - at
+		if absf(offset.y) > 1.7:
+			continue
+		var other_axis := -other.basis.z
+		var other_forward := Vector2(other_axis.x, other_axis.z).normalized()
+		if _footprints_touch(Vector2(offset.x, offset.z), body, forward, other, other_forward):
+			return false
+	return true
+
+
+func _footprints_touch(
+	offset: Vector2, first: Vehicle, forward: Vector2, second: Vehicle, other_forward: Vector2
+) -> bool:
+	var side := forward.orthogonal()
+	var other_side := other_forward.orthogonal()
+	for axis: Vector2 in [forward, side, other_forward, other_side]:
+		var first_radius := absf(axis.dot(forward)) * first.length_m * .5 + absf(axis.dot(side)) * first.half_width
+		var second_radius := (
+			absf(axis.dot(other_forward)) * second.length_m * .5 + absf(axis.dot(other_side)) * second.half_width
+		)
+		if absf(axis.dot(offset)) >= first_radius + second_radius + .08:
+			return false
+	return true
+
+
 func _gap(item: Dictionary) -> float:
 	var body: Vehicle = item.body
 	var forward: Vector3 = -body.basis.z
@@ -366,6 +429,10 @@ func _gap(item: Dictionary) -> float:
 	if hit.size() > 0 and hit[0] < 1.:
 		gap = reach * hit[0]
 		item.halt = "obstacle"
+	var following := _following_gap(body, forward, reach)
+	if following <= gap + .15 and following < reach:
+		gap = minf(gap, following)
+		item.halt = "queue"
 	# Most NPCs use visual rigs without physics bodies. Only the nearby active roster is relevant.
 	var walkers = _game.friday.street_people
 	if is_instance_valid(walkers):
@@ -405,6 +472,23 @@ func _gap(item: Dictionary) -> float:
 				if clear < gap:
 					gap = clear
 					item.halt = "bus"
+	return gap
+
+
+func _following_gap(body: Vehicle, forward: Vector3, reach: float) -> float:
+	var gap := reach
+	for row: Dictionary in fleet.values():
+		var leader: Vehicle = row.body
+		if leader == body or forward.dot(-leader.basis.z) < .85:
+			continue
+		var relative := leader.position - body.position
+		var advance := forward.dot(relative)
+		if advance <= 0.0 or absf(relative.y) > 1.45:
+			continue
+		if absf(body.basis.x.dot(relative)) > body.half_width + leader.half_width + .16:
+			continue
+		var centre_clearance := advance - (body.length_m + leader.length_m) * .5
+		gap = minf(gap, maxf(0.0, centre_clearance))
 	return gap
 
 

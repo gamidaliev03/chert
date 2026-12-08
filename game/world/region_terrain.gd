@@ -49,10 +49,10 @@ func configure(towns: Array[Vector2], terrain_seed: int) -> void:
 	_height_map.clear()
 
 
-func set_weather(season: int, wet: bool) -> void:
+func set_weather(season: int, wet: float) -> void:
 	_land.set_shader_parameter("snow", float(season == 2))
 	_land.set_shader_parameter("autumn", float(season == 1))
-	_land.set_shader_parameter("rain", float(wet))
+	_land.set_shader_parameter("rain", wet)
 
 
 func set_hour(hour: float) -> void:
@@ -149,6 +149,23 @@ func footing(x: float, z: float) -> float:
 	if absf(x) <= 22.5 and z >= -12.5 and z <= 238.5:
 		return maxf(0.0, surface(x, z))
 	return surface(x, z)
+
+
+static func ground_facets(outline: PackedVector2Array) -> Array[PackedVector2Array]:
+	# Split overlays at the exact edges of the same height-field triangles as the ground.
+	var bounds := Rect2(outline[0], Vector2.ZERO)
+	for corner: Vector2 in outline:
+		bounds = bounds.expand(corner)
+	var fragments: Array[PackedVector2Array] = []
+	for row in range(floori(bounds.position.y / STEP), ceili(bounds.end.y / STEP)):
+		for column in range(floori(bounds.position.x / STEP), ceili(bounds.end.x / STEP)):
+			var a := Vector2(column, row) * STEP
+			var b := a + Vector2(STEP, 0.0)
+			var c := a + Vector2(0.0, STEP)
+			var d := a + Vector2.ONE * STEP
+			fragments.append_array(Geometry2D.intersect_polygons(outline, PackedVector2Array([a, b, c])))
+			fragments.append_array(Geometry2D.intersect_polygons(outline, PackedVector2Array([b, d, c])))
+	return fragments
 
 
 func _height_at(index: Vector2i) -> float:

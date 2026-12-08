@@ -1,4 +1,4 @@
-extends Node3D
+extends CharacterBody3D
 
 const MODELS := {
 	"hero": preload("res://characters/meshes/hero.glb"),
@@ -43,6 +43,60 @@ var _elapsed := 0.0
 var _gait := 0.0
 var _sit := 0.0
 var _motion := 0.0
+
+
+const PERSON_LAYER := 8
+static var _body_capsule: CapsuleShape3D
+var _solid_enabled := false
+
+
+func _init() -> void:
+	collision_layer = 0
+	collision_mask = 0
+
+
+func set_person_solid(enabled: bool) -> void:
+	if enabled and not has_node("PersonCapsule"):
+		if _body_capsule == null:
+			_body_capsule = CapsuleShape3D.new()
+			_body_capsule.height = 1.60
+			_body_capsule.radius = .28
+		var hull := CollisionShape3D.new()
+		hull.name = "PersonCapsule"
+		hull.shape = _body_capsule
+		hull.position.y = .86
+		add_child(hull)
+	_solid_enabled = enabled
+	collision_layer = PERSON_LAYER if enabled and is_visible_in_tree() else 0
+	collision_mask = (1 | 2 | 4 | PERSON_LAYER) if enabled else 0
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and _solid_enabled:
+		collision_layer = PERSON_LAYER if is_visible_in_tree() else 0
+		collision_mask = (1 | 2 | 4 | PERSON_LAYER) if is_visible_in_tree() else 0
+
+
+func step_on_foot(target: Vector3, step: float) -> void:
+	var motion := position.direction_to(target) * minf(step, position.distance_to(target))
+	if motion.length_squared() < .0000001:
+		return
+	var hit := move_and_collide(motion)
+	if hit == null:
+		return
+	var rest := hit.get_remainder()
+	if rest.length_squared() < .000001:
+		return
+	var body := hit.get_collider() as CollisionObject3D
+	if body != null and body.collision_layer & (2 | PERSON_LAYER):
+		var right := Vector3(-motion.z, 0, motion.x).normalized()
+		var normal := hit.get_normal()
+		var tangent := right.slide(normal)
+		var avoid := (tangent + normal * .17).normalized() * rest.length()
+		if not test_move(global_transform, avoid):
+			move_and_collide(avoid)
+	else:
+		move_and_collide(rest.slide(hit.get_normal()))
 
 
 func setup(id: String) -> void:
@@ -134,6 +188,31 @@ func pose(speed: float, seated: bool, delta: float) -> void:
 	_arms[1].rotation.z += 0.16 * reach
 	var extended_elbow := 0.5 if _gesture_kind == "give" else 0.67
 	_elbows[1].rotation.x = lerpf(_elbows[1].rotation.x, extended_elbow, reach)
+	if _gesture_left > 0.0:
+		match _gesture_kind:
+			"swing":
+				var snap := sin(PI * clampf(gesture_time / .46, 0.0, 1.0))
+				_chest.rotation.y -= .39 * snap
+				_arms[1].rotation.x += .68 * snap
+				_arms[1].rotation.y -= .42 * snap
+				_elbows[1].rotation.x -= .43 * snap
+				_arms[0].rotation.x += .52 * reach
+			"guard":
+				for side in range(2):
+					_arms[side].rotation.x += .64 * reach
+					_elbows[side].rotation.x += 1.05 * reach
+			"recoil_scent":
+				_head.rotation.y += .52 * reach
+				_chest.rotation.x += .24 * reach
+				_elbows[0].rotation.x += 1.7 * reach
+				_arms[0].rotation.x += .65 * reach
+			"wave":
+				_arms[0].rotation.z += .82 * reach
+				_elbows[0].rotation.x += .95 * reach
+				_head.rotation.z += .14 * reach
+			"flinch", "stage_pop":
+				_chest.rotation.x += .23 * reach
+				_head.rotation.z -= .13 * reach
 	if _id == "hero" and _gesture_kind == "kick" and _gesture_left > 0.0:
 		var windup := relaxation * smoothstep(0.0, 0.19, gesture_time) * (1.0 - smoothstep(0.24, 0.38, gesture_time))
 		var hop := relaxation * smoothstep(0.23, 0.43, gesture_time) * (1.0 - smoothstep(0.50, 0.96, gesture_time))
@@ -158,6 +237,30 @@ func pose(speed: float, seated: bool, delta: float) -> void:
 		_carry_parcel(cycle)
 
 
+func dance(beat: float, mirrored: bool) -> void:
+	if not is_instance_valid(_model):
+		return
+	var cycle := beat * TAU
+	var direction := -1.0 if mirrored else 1.0
+	var sway := direction * sin(cycle * .5)
+	var drop := .5 - .5 * cos(cycle)
+	_hips.position.y = .92 - .055 * drop
+	_hips.position.x = .076 * sway
+	_hips.rotation = Vector3(0, .16 * sway, -.18 * sway)
+	_chest.rotation = Vector3(-.055 - .11 * drop, -.23 * sway, .13 * sway)
+	_head.rotation = Vector3(.13 * drop, .15 * sway, -.07 * sway)
+	for index in 2:
+		var side := -1.0 if index == 0 else 1.0
+		var reach := .5 + .5 * sway
+		if index == 0:
+			reach = 1.0 - reach
+		_arms[index].rotation = Vector3(.30 + .30 * reach, .08 * side, -side * (.24 + .68 * reach))
+		_elbows[index].rotation = Vector3(.53 + .39 * (1.0 - reach), -.12 * side, .03 * side)
+		_legs[index].rotation = Vector3(.20 * drop, .04 * side, side * .11 + .05 * sway)
+		_knees[index].rotation.x = -.32 * drop
+		_feet[index].rotation.x = .12 * drop
+
+
 func _carry_parcel(cycle: float) -> void:
 	var sway := 0.026 * sin(cycle) * _motion
 	_arms[0].rotation = Vector3(0.65 - sway, -0.07, 0.03)
@@ -179,7 +282,17 @@ func hold(kind: String) -> void:
 		return
 	for child in _prop.get_children():
 		child.free()
-	if kind == "jacket":
+	if kind in ["cash", "bank_card"]:
+		var card := kind == "bank_card"
+		_box(_prop, Vector3(.087 if card else .14, .003 if card else .009, .055 if card else .069), Vector3(.02, -.015, -.024), Color("#437980") if card else Color("#99ad87"))
+		_box(_prop, Vector3(.021 if card else .016, .002, .034 if card else .067), Vector3(.038, -.009, -.024), Color("#e6cf8e"))
+	elif kind == "crew_bag":
+		_box(_prop, Vector3(.27, .19, .12), Vector3(.02, -.19, 0), Color("#4f6552"))
+		for side in [-1, 1]:
+			_box(_prop, Vector3(.015, .13, .018), Vector3(.02 + side * .053, -.067, .0), Color("#292a24"))
+		_box(_prop, Vector3(.119, .019, .023), Vector3(.02, -.011, 0), Color("#292a24"))
+		_box(_prop, Vector3(.238, .012, .008), Vector3(.02, -.128, -.061), Color("#b9ab77"))
+	elif kind == "jacket":
 		_box(_prop, Vector3(0.147, 0.211, 0.088), Vector3(0.04, -0.089, 0.0),
 			Color("#414647"))
 		_box(_prop, Vector3(0.087, 0.244, 0.045), Vector3(-0.011, -0.055, 0.035),

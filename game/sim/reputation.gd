@@ -198,6 +198,7 @@ func map() -> Array[Dictionary]:
 			locations_sites.append({
 				"id": row[0], "name": row[1], "status": status,
 				"cause": decision.get("cause", "") if status == "red" else "",
+				"provider": decision.get("revealed_by", decision.get("provider", "")) if status == "red" else "",
 				"incident": decision.get("incident", "") if status == "red" else "",
 			})
 			if status == "red":
@@ -212,6 +213,17 @@ func map() -> Array[Dictionary]:
 			"special_pending": settlement == MAYOR_SETTLEMENT and not _mayor_condition(),
 		})
 	return result
+
+func atlas_title() -> String:
+	return "Чёртовость %d%%  ·  %d/%d поселений" % [roundi(100.0 * count() / locations.size()), count(), locations.size()]
+
+
+func atlas_marks() -> Dictionary:
+	var marks := {}
+	for entry: Dictionary in map():
+		marks[entry.id] = entry.status
+	return marks
+
 
 func local_requirements_met(settlement: String) -> bool:
 	var details := _criteria(settlement)

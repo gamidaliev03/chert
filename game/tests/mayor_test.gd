@@ -37,7 +37,7 @@ func _initialize() -> void:
 	_check(mayor.buy_regulated("market", "beer"), "Stock can be sold at market after the monopoly changes")
 	_check(mayor.reputation.site_status(Mayor.SETTLEMENT, "mayor_office") == "red", "Mayor publicly refuses trust")
 	if failures == 0:
-		print("Kunis: monopoly, two breweries, active-hours unlock, alternate outcome, local closure passed.")
+		print("Kunis: monopoly, five breweries, active-hours unlock, alternate outcome, local closure passed.")
 	quit(failures)
 
 func _local_evidence(mayor: Mayor) -> void:

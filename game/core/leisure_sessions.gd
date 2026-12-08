@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Equipment := preload("res://world/leisure_equipment.gd")
+const ActivityPlans := preload("res://world/leisure_activity_plans.gd")
 const CATALOG := "res://world/data/leisure_play.json"
 const FILM := "leisure_brod_ekran"
 const FRAMES := ["Пересменка у депо","Отец Санька в пиджаке","Затылок и куртка Санька"]
@@ -22,7 +23,9 @@ func _init(service) -> void:
 	game=service.game
 	district=service.district
 	plans=JSON.parse_string(FileAccess.get_file_as_string(CATALOG))
+	plans.merge(ActivityPlans.supplement(service.records))
 	state=service.schedule.data.get_or_add("leisure_play",{"session":{},"records":{},"gallery":{}})
+	state.get_or_add("unfinished", {})
 
 
 func inside(id: String) -> bool:
@@ -42,6 +45,11 @@ func start(id: String, ticket: String, staff: String) -> void:
 	state.session={"id":id,"ticket":ticket,"staff":staff,"step":0,"score":0,"tries":0,
 		"start":_time(),"last":-100.0,"reel":"chronicle"}
 	var plan: Dictionary=plans[id]
+	var unfinished: Dictionary = state.unfinished.get(id, {})
+	if not unfinished.is_empty():
+		for key in ["step", "score", "tries", "choices"]:
+			state.session[key] = unfinished[key]
+		state.unfinished.erase(id)
 	var rows: Array=[["Выйти к площадке",game._close],["Закончить визит",leave]]
 	var instructions := {
 		"cinema":"Выбери катушку, пройди к отметке у свободного стула. Сядь клавишей E и сними экран вторым нажатием, когда нужный человек появится в кадре. У стола справа принимают кадр для отца Санька.",
@@ -52,10 +60,20 @@ func start(id: String, ticket: String, staff: String) -> void:
 		"scope":"Подойди к просмотровому месту. Когда на приборе покажется искомый сигнал, зафиксируй его клавишей E.",
 		"observe":"Обойди три подписанных образца. Выбери тот, который подходит под описание, и нажми E рядом с ним.",
 		"course":"Дойди до трёх отмеченных мест и отметься на каждой клавишей E. Иди в объявленном порядке.",
+		"table": "Читай положение на табло. Подойди к нужному ходу и сыграй клавишей E. Незавершённая позиция остаётся у хозяина.",
+		"craft": "Заготовка лежит на верстаке. Подходи к подписанным инструментам и работай клавишей E. Незаконченную вещь сохранят.",
+		"bath": "Сначала зайди на полок, потом пройди к воде. Закончи заход у третьей отметки.",
+		"lift": "Подойди к выбранному весу и возьми его клавишей E. Сделай три повторения на той же станции, когда указатель входит в светлое окно.",
 	}
 	if id==FILM:
 		rows=[["Поставить районную хронику",_reel.bind("chronicle")],["Поставить транспортный журнал",_reel.bind("transport")],["Уйти",leave]]
+	elif id == venues.LOCKER_GYM:
+		rows.insert(1, ["Взять ключ от шкафчика № 8", venues._locker.bind(ticket)])
 	var body:=str(plan.brief)+"\n"+str(instructions[plan.mechanic])
+	if not unfinished.is_empty():
+		body += "\nХозяин оставил твою работу в том же состоянии."
+	if id == venues.LOCKER_GYM and venues.own_venues[id].get("key_missing", false):
+		body += "\nНа запасном ключе висит блин с надписью «БРЕЛОК»."
 	var old: Dictionary=state.records.get(id,{})
 	if not old.is_empty():
 		body+="\nС прошлого раза: "+str(old.last_line)
@@ -122,6 +140,25 @@ func update() -> void:
 		"course":
 			rig.caption.text="Контроль %d · %s" % [step+1,plan.targets[step]]
 			rig.highlight(step)
+		"table":
+			rig.caption.text = "%d/3 · %s" % [step + 1, plan.rounds[step]]
+			rig.progress(step, int(session.score))
+		"craft":
+			rig.caption.text = "Верстак · %d/3 · %s" % [step + 1, plan.targets[plan.answers[step]]]
+			rig.progress(step, int(session.score))
+			rig.highlight(int(plan.answers[step]))
+		"bath":
+			var heat := int(session.get("heat", 0))
+			var cooling := bool(session.get("rinsed", false))
+			rig.caption.text = "Пар · " + ["остыл", "тепло", "горячо", "слишком жарко"][heat] if not cooling else "Смыли пар · пора завершить заход"
+			rig.progress(heat, int(cooling))
+			rig.highlight(2 if cooling else (1 if heat > 0 else 0))
+		"lift":
+			var weight := int(session.get("weight", -1))
+			rig.caption.text = "Выбери вес" if weight < 0 else "%s · подход %d/3" % [plan.targets[weight], step + 1]
+			if weight >= 0:
+				rig.set_meter(_meter(session), _lift_target(step, weight))
+				rig.highlight(weight)
 		_:
 			var location:=_station()
 			var side:=mini(1,maxi(0,location))
@@ -140,6 +177,10 @@ func _meter(session: Dictionary) -> float:
 func _target(step: int, side: int) -> float:
 	var targets: Array=[.27,.55,.73]
 	return float(targets[step]) if side==0 else 1.0-float(targets[step])
+
+
+func _lift_target(step: int, weight: int) -> float:
+	return clampf(_target(step, 0) + (weight - 1) * .07, .12, .88)
 
 
 func _frame(session: Dictionary) -> int:
@@ -182,10 +223,14 @@ func prompt() -> String:
 		if spot==2:
 			return "E   ·   Узнать, куда передать кадр"
 		return "E   ·   Снять экран с этого места" if session.get("seat",-1)==spot else "E   ·   Сесть в выбранный ряд"
-	if mode=="course" or mode=="observe":
+	if mode in ["course", "observe", "table", "craft", "bath"]:
 		return "E   ·   "+str(plans[session.id].targets[spot])
+	if mode == "lift":
+		return "E · " + str(plans[session.id].targets[spot]) if not session.has("weight") else "E · Сделать повторение"
 	if mode=="scope":
 		return "E   ·   Зафиксировать наблюдение"
+	if plans[session.id].has("stations"):
+		return "E · " + str(plans[session.id].stations[spot])
 	return "E   ·   Участвовать с "+("левой отметки" if spot==0 else "правой отметки") if spot!=2 else "E   ·   Условия и результат"
 
 
@@ -217,12 +262,51 @@ func act() -> bool:
 	if mode in ["aim","rhythm","helm","balance"] and slot==2:
 		game._open("venue_rules",str(venues.records[id].name),plan.title,plan.brief+"\nЛевая и правая метки — попытка клавишей E, светлая полоса даёт очко.",[["Продолжить",game._close],["Закончить визит",leave]])
 		return true
+	if mode == "lift" and not session.has("weight"):
+		session.weight = slot
+		session.start = _time()
+		game.hud.message("Вес выбран. Оставайся на своей станции и следи за полосой.")
+		update()
+		game._save()
+		return true
+	if mode == "lift" and int(session.weight) != slot:
+		game.hud.message("Штанга осталась у выбранной отметки.")
+		return true
 	if _time()-float(session.last)<.7:
 		return true
 	session.last=_time()
 	session.tries=int(session.tries)+1
 	game.player.visual.call("gesture","give")
 	match mode:
+		"table", "craft":
+			var correct := slot == int(plan.answers[step])
+			var choices: Array = session.get_or_add("choices", [])
+			choices.append(str(plan.targets[slot]))
+			if mode == "craft" and not correct:
+				game.hud.message("Заготовка ждёт операции «%s»." % plan.targets[plan.answers[step]])
+			else:
+				session.score = int(session.score) + int(correct)
+				session.step = step + 1
+				if int(session.step) == 3:
+					var score := int(session.score)
+					if mode == "craft":
+						score = maxi(1, 6 - int(session.tries))
+					_finish(score, 3, "%s · %d/3." % [plan.memento, score])
+					return true
+				game.hud.message("Ход засчитан." if correct else "Эту позицию забрал соперник.")
+		"bath":
+			if _bath(session, plan, slot):
+				return true
+		"lift":
+			var accurate := absf(_meter(session) - _lift_target(step, slot)) <= (.14 - slot * .026)
+			session.score = int(session.score) + int(accurate)
+			session.step = step + 1
+			if int(session.step) == 3:
+				var skin := float(district.friday.hygiene.body.skin)
+				district.friday.hygiene.body.skin = minf(100.0, skin + 8.0)
+				_finish(int(session.score), 3, "%s · %s · %d удачных из 3." % [plan.memento, plan.targets[slot], session.score])
+				return true
+			game.hud.message("Ровный подъём." if accurate else "Тренер поправил темп.")
 		"course":
 			if slot!=step:
 				session.step=0
@@ -236,6 +320,8 @@ func act() -> bool:
 		"observe","scope":
 			var answer:=slot if mode=="observe" else _frame(session)
 			var won:=answer==int(plan.get("answer",0))
+			if plan.get("gear", "") == "tea":
+				district.friday.hygiene.hydrate()
 			_finish(int(won),1,plan.memento+" · "+("опознано: " if won else "ошибочная запись: ")+str(plan.targets[answer]))
 			return true
 		_:
@@ -253,6 +339,31 @@ func act() -> bool:
 	update()
 	game._save()
 	return true
+
+
+func _bath(session: Dictionary, plan: Dictionary, slot: int) -> bool:
+	var heat := int(session.get("heat", 0))
+	match slot:
+		0:
+			session.heat = mini(heat + 1, 3)
+			session.peak_heat = maxi(int(session.get("peak_heat", 0)), int(session.heat))
+			session.rinsed = false
+			game.hud.message("Стало теплее. Вода у следующей отметки.")
+		1:
+			if heat == 0:
+				game.hud.message("Сначала пройди на полок.")
+			else:
+				session.heat = 0
+				session.rinsed = true
+				game.hud.message("Ополоснулся. Осталась последняя отметка.")
+		2:
+			if bool(session.get("rinsed", false)):
+				district.friday.hygiene.apply("shower")
+				var score := 2 if int(session.peak_heat) == 3 else 3
+				_finish(score, 3, str(plan.memento) + " · заход записан.")
+				return true
+			game.hud.message("После полка пройди к воде, потом сюда.")
+	return false
 
 
 func _take_photo(session: Dictionary, place: int) -> void:
@@ -321,6 +432,9 @@ func _finish(score: int, max_score: int, message: String) -> void:
 	entry.last_line=message
 	entry.last_score=score
 	entry.ticket=session.ticket
+	entry.choices = session.get("choices", []).duplicate()
+	if session.has("weight"):
+		entry.weight = plans[id].targets[int(session.weight)]
 	district.friday.population.observe("leisure_result",id,int(_time()),[str(session.staff)],{"score":score,"ticket":session.ticket,"result":message})
 	state.session={}
 	_drop_rig()
@@ -329,6 +443,10 @@ func _finish(score: int, max_score: int, message: String) -> void:
 
 
 func leave(close_panel := true) -> void:
+	var active: Dictionary = state.session
+	if not active.is_empty() and plans[active.id].mechanic in ["table", "craft"] and int(active.tries) > 0:
+		state.unfinished[active.id] = {"step": active.step, "score": active.score, "tries": active.tries,
+			"choices": active.get("choices", []).duplicate()}
 	state.session={}
 	_drop_rig()
 	if close_panel:

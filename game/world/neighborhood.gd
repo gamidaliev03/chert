@@ -5,6 +5,10 @@ var _plant_batches := PlantBatches.new()
 
 const Solids := preload("res://world/prop_solids.gd")
 const STREET_BIRCH := preload("res://art/canon_grove/birch.tscn")
+const RIVER_PINE := preload("res://art/canon_grove/pine.tscn")
+const RIVER_LOD := preload("res://art/canon_grove/distant.gdshader")
+const RIVER_BIRCH_ATLAS := preload("res://art/canon_grove/birch_far.png")
+const RIVER_PINE_ATLAS := preload("res://art/canon_grove/pine_far.png")
 const BILL := preload("res://props/check_folder.glb")
 
 const PALETTE := {
@@ -46,14 +50,28 @@ var _env: Environment
 var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _last_sky_hour := -100.0
+var _cloud := 0.0
+var _season := -1
+var _clear_ambient := 1.0
+var _clear_sun := 1.0
 var _window_colors: Array[StandardMaterial3D] = []
 var _bank: Node3D
 var _street_lamps: Array[OmniLight3D] = []
 var _pool_paint: ShaderMaterial
 var _pendant_lamps: Array[OmniLight3D] = []
+var _rear_lod: Array[Dictionary] = []
 var _food_props: Node3D
 var _check_props: Node3D
 var _seed := RandomNumberGenerator.new()
+
+
+var street_footprints: Array = []
+
+
+func _remember_building(at: Vector3, width: float, depth: float) -> void:
+	var center := Vector2(at.x, at.z)
+	var half_size := Vector2(width, depth) * .5
+	street_footprints.append({"kind":"building", "start":center - half_size, "end":center + half_size})
 
 
 func _ready() -> void:
@@ -78,7 +96,7 @@ func set_hour(hour: float) -> void:
 	var lamplight := 1.0 - smoothstep(0.03, 0.36, day)
 	_env.fog_light_color = Color("#263a4d").lerp(Color("#8b9ca3"), day).lerp(Color("#867987"), dusk * 0.30)
 	_env.ambient_light_color = Color("#8293bb").lerp(Color("#f1dfcb"), day).lerp(Color("#bbb0bf"), dusk * 0.52)
-	_env.ambient_light_energy = lerpf(0.42, 0.79, day) + dusk * 0.24
+	_clear_ambient = lerpf(0.42, 0.79, day) + dusk * 0.24
 	_pool_paint.set_shader_parameter("intensity", lamplight * 0.8)
 	_bank.set_dusk(1.0 - day)
 	for lamp in _street_lamps:
@@ -89,7 +107,8 @@ func set_hour(hour: float) -> void:
 		_sky.set_shader_parameter("horizon", Color("#40435a").lerp(Color("#d7c7b9"), day).lerp(Color("#bd9489"), dusk * 0.56))
 		_sky.set_shader_parameter("daylight", day)
 		_sky.set_shader_parameter("dusk", dusk)
-	_sun.light_energy = lerpf(0.12, 0.74, day)
+	_clear_sun = lerpf(0.12, 0.74, day)
+	_weather_light()
 	_sun.light_color = Color("#9cabcb").lerp(Color("#ffd2a1"), day)
 	_sun.rotation_degrees = Vector3(lerpf(-19.0, -53.0, day), -46.0 + (hour - 12.0) * 4.0, 0.0)
 	for window in _window_colors:
@@ -98,23 +117,42 @@ func set_hour(hour: float) -> void:
 		lamp.light_energy = lerpf(1.47, 0.75, day)
 
 
-func set_weather(season: int, wet: bool) -> void:
+func _weather_light() -> void:
+	_env.ambient_light_energy = _clear_ambient * (1.0 - _cloud * 0.16)
+	_sun.light_energy = _clear_sun * (1.0 - _cloud * 0.53)
+
+
+func set_weather(season: int, wetness: Variant, cloud := -1.0) -> void:
+	var wet := float(wetness)
+	_cloud = wet if cloud < 0.0 else cloud
+	_weather_light()
 	Solids.rock_material().set_shader_parameter("wet",float(wet))
-	_sky.set_shader_parameter("wet", float(wet))
+	_sky.set_shader_parameter("cloud_cover", _cloud)
+	_bank.set_weather(season, wet)
+	_env.fog_depth_begin = lerpf(155.0, 75.0, _cloud)
+	_env.fog_depth_end = lerpf(435.0, 285.0, _cloud)
+	var grass: ShaderMaterial = _material("grass")
+	grass.set_shader_parameter("rain", wet)
+	_material("asphalt").set_shader_parameter("rain", wet)
+	_material("concrete").set_shader_parameter("rain", wet * 0.78)
+	if season == _season:
+		return
+	_season = season
 	_sky.set_shader_parameter("autumn", float(season == 1))
 	_sky.set_shader_parameter("winter", float(season == 2))
-	_env.fog_depth_begin = 75.0 if wet else 155.0
-	_env.fog_depth_end = 285.0 if wet else 435.0
 	var turf := [Color(PALETTE.grass), Color("#91805b"), Color("#c7ced1"), Color("#88975d")]
-	var grass: ShaderMaterial = _material("grass")
 	grass.set_shader_parameter("paint", turf[0] if season == 2 else turf[season])
 	grass.set_shader_parameter("snow", float(season == 2))
-	grass.set_shader_parameter("rain", float(wet))
-	_material("asphalt").set_shader_parameter("paint", Color(PALETTE.asphalt).darkened(0.30 if wet else 0.0))
 	var foliage := [Color.WHITE, Color("#eeb66f"), Color("#bfc5b5"), Color("#c9e8ab")]
 	var birch: ShaderMaterial = preload("res://art/canon_grove/birch_foliage.tres")
 	birch.set_shader_parameter("fall", float(season == 1))
 	birch.set_shader_parameter("snow", float(season == 2))
+	var pine: ShaderMaterial = preload("res://art/canon_grove/pine_foliage.tres")
+	pine.set_shader_parameter("snow", float(season == 2))
+	for tree: Dictionary in _rear_lod:
+		var paint: ShaderMaterial = tree.material
+		paint.set_shader_parameter("fall", float(season == 1 and not tree.pine))
+		paint.set_shader_parameter("snow", float(season == 2))
 	for key: String in ["leaf_a", "leaf_b", "leaf_c"]:
 		var paint: StandardMaterial3D = _material(key)
 		paint.albedo_color = Color(PALETTE[key]) * foliage[season]
@@ -587,6 +625,7 @@ func _downpipe(point: Vector3) -> void:
 
 
 func _shop(point: Vector3, size: Vector3, paint: String, headline: String, hours: String) -> void:
+	_remember_building(point, size.x, size.z)
 	_block(paint, point + Vector3(0, size.y / 2.0, 0), size, true, true)
 	_block("tin", point + Vector3(0, size.y + 0.14, 0), size * Vector3(1.044, 0.055, 1.072), false, true)
 	var front := point + Vector3(0, 0, size.z / 2.0)
@@ -606,6 +645,7 @@ func _shop(point: Vector3, size: Vector3, paint: String, headline: String, hours
 func _apartment(point: Vector3, stories: int, bays: int, paint: String, yaw := 0.0) -> void:
 	const PITCH := 2.03
 	var width := float(bays) * PITCH + 0.85
+	_remember_building(point, width, 7.12)
 	var height := float(stories) * 2.65 + 0.55
 	var spin := Basis(Vector3.UP, yaw)
 	_mesh_stamp("box", paint, point + Vector3(0, height * 0.5, 0), Vector3(width, height, 7.12), spin, true)
@@ -757,22 +797,71 @@ func _distant_landscape() -> void:
 				_tree(Vector3(x, -0.12, z), _seed.randf_range(0.75, 1.26))
 			else:
 				_mesh_stamp("crown", "leaf_c", Vector3(x, 0.55, z), Vector3(4.1, 1.43, 2.59), Basis(Vector3.UP, _seed.randf_range(-3.0, 3.0)))
-	for index in 99:
-		var x := _seed.randf_range(-224.0, 224.0)
-		var depth := _seed.randf_range(13.0, 93.0)
-		var y := RIVER.far_height(x, depth) - 0.83
-		var z := RIVER.far_bank(x) - depth
-		var k := _seed.randf_range(0.71, 1.65)
-		var greens: String = ["leaf_c", "leaf_a", "leaf_c"][index % 3]
-		_beam(Vector3(x, y, z), Vector3(x - 0.31, y + 3.19 * k, z), 0.15 * k, "trunk",false,true)
-		_mesh_stamp("crown", greens, Vector3(x, y + 3.15 * k, z), Vector3(2.6, 3.08, 2.90) * k, Basis(Vector3.UP, index * 0.68))
-		_mesh_stamp("crown", "leaf_a", Vector3(x + 0.88, y + 2.12 * k, z - 0.22), Vector3(2.2, 1.99, 2.01) * k, Basis(Vector3.UP, index * 0.41))
+	_river_grove()
 	for index in 28:
 		var x := -8.0 + index * 2.35
 		var depth := _seed.randf_range(1.1, 4.4)
 		var y := RIVER.near_height(x, depth)
 		_tuft(Vector3(x, y, RIVER.near_bank(x) + depth), _seed.randf_range(1.0, 1.75))
 	_dock(25.0)
+
+
+func _river_grove() -> void:
+	var birches := []
+	var pines := []
+	var plants: Array[Dictionary] = []
+	for index in 99:
+		var x := _seed.randf_range(-224.0, 224.0)
+		var depth := _seed.randf_range(13.0, 93.0)
+		var y := RIVER.far_surface_height(x, depth) - 0.83
+		var z := RIVER.far_bank(x) - depth
+		var former_scale := _seed.randf_range(0.71, 1.65)
+		Solids.segment(_physics, Vector3(x, y, z), Vector3(x - 0.31, y + 3.19 * former_scale, z), 0.15 * former_scale)
+		var pine := index % 5 in [1, 4]
+		var planted := Vector3(x, y + 0.76, z)
+		var scale_factor := clampf(former_scale * (0.61 if pine else 0.67), 0.49, 0.94)
+		var pose := Transform3D(Basis(Vector3.UP, index * 1.61).scaled(Vector3.ONE * scale_factor), planted)
+		var trail_distance := Vector2(x, z).distance_squared_to(Vector2(-45.0, -90.0))
+		plants.append({"near": trail_distance, "pine": pine, "pose": pose})
+	plants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.near < b.near)
+	for index in plants.size():
+		var tree: Dictionary = plants[index]
+		var pine: bool = tree.pine
+		var pose: Transform3D = tree.pose
+		if index < 13 and float(tree.near) < 90.0 * 90.0:
+			var art: Node3D = (RIVER_PINE if pine else STREET_BIRCH).instantiate()
+			art.get_node("TrunkBody").free()
+			art.transform = pose
+			var canopy: MeshInstance3D = art.get_node("DistantCanopy")
+			_track_river_lod(canopy.mesh.material, pine)
+			add_child(art)
+		else:
+			pose.origin.y += (8.4 if pine else 7.8) * pose.basis.y.length()
+			var group: Array = pines if pine else birches
+			group.append(pose)
+	_river_tree_billboards(birches, false)
+	_river_tree_billboards(pines, true)
+
+
+func _river_tree_billboards(poses: Array, pine: bool) -> void:
+	if poses.is_empty():
+		return
+	var paint := ShaderMaterial.new()
+	paint.shader = RIVER_LOD
+	paint.set_shader_parameter("atlas", RIVER_PINE_ATLAS if pine else RIVER_BIRCH_ATLAS)
+	_track_river_lod(paint, pine)
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2.ONE * (16.8 if pine else 15.6)
+	_plant_batches.add(self, mesh, null, poses, [], paint, false)
+	var batch: MultiMeshInstance3D = get_child(get_child_count() - 1)
+	batch.extra_cull_margin = 9.0
+
+
+func _track_river_lod(paint: ShaderMaterial, pine: bool) -> void:
+	for material: Dictionary in _rear_lod:
+		if material.material == paint:
+			return
+	_rear_lod.append({"material": paint, "pine": pine})
 
 
 func _boulder(at: Vector3,yaw: float,variant: int) -> void:

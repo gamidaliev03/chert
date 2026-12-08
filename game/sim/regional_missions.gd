@@ -28,9 +28,9 @@ func _init(story: Campaign, transit: Transport, citizens: Population) -> void:
 	})
 
 func panel(site: String) -> Dictionary:
-	if campaign.progress.intro != "passed" or campaign.progress.ending != "" or not PLACES.has(site):
+	if campaign.progress.intro != "passed" or campaign.progress.ending != "" or (not PLACES.has(site) and site != "family"):
 		return {}
-	if site not in ["apartment", "pawnshop"] and not campaign.progress.missions.has("m06"):
+	if site not in ["apartment", "pawnshop", "family"] and not campaign.progress.missions.has("m06"):
 		return {}
 	var line: String
 	var options: Array = []
@@ -46,9 +46,29 @@ func panel(site: String) -> Dictionary:
 				options.append(["Рассказать, где серьги", "confess"])
 			elif state.earrings == "station_bail":
 				line = "Коробочка пуста. Серёжки записали в залог в дежурной части."
+			var family := str(state.get("family_contract", ""))
+			if family.is_empty() and (not state.pledged_by_hero or state.forgiven):
+				options.append(["Попросить маму взять 20 000 ₽ на ремонт стиралки", "ask_family"])
+			elif not family.is_empty():
+				var due := campaign.ledger.amount_due(family, _now())
+				if due > 0:
+					options.append(["Закрыть семейный кредит · %d ₽" % due, "repay_family"])
+				if int(state.get("mother_paid", 0)) > 0 and not state.get("family_refunded", false):
+					line = "Валентина кладёт перед тобой квитанцию. «Вот мои деньги за твою стиралку. Машинка, кстати, до сих пор прыгает»."
+					options.append(["Вернуть маме её %d ₽" % int(state.mother_paid), "refund_mother"])
+				elif state.get("family_repaired", false):
+					line = "Валентина запускает отжим. Впервые за год машинка стоит на месте."
+				elif due == 0:
+					line = "«Кредит закрыл. А мастер когда придёт?»"
+				if not state.get("family_repaired", false):
+					options.append(["Оплатить мастера и ремонт · 12 000 ₽", "repair_washer"])
 			options.append(["Собрать действующие договоры", "collect_docs"])
 			if not state.mother_agreed and (state.forgiven or not state.pledged_by_hero):
 				options.append(["Предложить маме поехать на остров", "invite_mother"])
+		"family":
+			line = "«Двадцать тысяч на меня, подпись твоя тоже. Через три дня банку двадцать три. Двенадцать отдашь мастеру. Остальное придержи на платёж». Валентина придвигает телефон."
+			if str(state.get("family_contract", "")).is_empty() and (not state.pledged_by_hero or state.forgiven):
+				options.append(["Обещать платить и забрать деньги", "accept_family"])
 		"pawnshop":
 			line = "Оценщик протирает стекло. Под стеклом лежит подушечка для серёг."
 			if state.earrings == "hero" and not state.pledged_by_hero:
@@ -95,7 +115,7 @@ func panel(site: String) -> Dictionary:
 				if campaign.ledger.consultation_available(_now()) and _has_bank_docs():
 					options.append(["Подписать документы по личным банковским кредитам", "sign_bank"])
 				options.append(["Закончить консультацию без списания", "consult"])
-	return {"title": PLACES[site], "line": line, "options": options}
+	return {"title": PLACES.get(site, "СЕМЕЙНЫЙ КРЕДИТ"), "line": line, "options": options}
 
 func act(site: String, action: String) -> bool:
 	var allowed: bool = false
@@ -107,6 +127,37 @@ func act(site: String, action: String) -> bool:
 		return false
 	last_line = ""
 	match action:
+		"ask_family":
+			return true
+		"accept_family":
+			var id := campaign.ledger.issue("bank", "valentina", "bank", 20000, _now(), {"guarantor":"hero", "consent":true, "site":"home"})
+			if id.is_empty():
+				return false
+			campaign.ledger.transfer("valentina", "hero", 20000, "family_loan_proceeds", true)
+			state.family_contract = id
+			population.observe("family_loan_promised", "home", _now(), ["valentina"], {"contract":id})
+			last_line = "Валентина перевела 20 000 ₽. Номер банка и срок записаны в Чёртофон."
+		"repay_family":
+			var id := str(state.family_contract)
+			if campaign.ledger.repay(id, "hero", campaign.ledger.amount_due(id, _now()), _now()) <= 0:
+				last_line = "На полный платёж денег не хватает. Часть можно внести в Чёртофоне."
+				return false
+			population.observe("family_loan_settled", "home", _now(), ["valentina"], {"contract":id})
+			last_line = "Мама сложила оплаченную квитанцию в шкатулку."
+		"repair_washer":
+			if not campaign.ledger.transfer("hero", "washer_service", 12000, "family_repair"):
+				last_line = "Мастер ждёт 12 000 ₽ за ремонт."
+				return false
+			state.family_repaired = true
+			last_line = "Мастер забрал деньги. Мама поставила стирку."
+			population.observe("family_washer_repaired", "home", _now(), ["valentina"], {})
+		"refund_mother":
+			if not campaign.ledger.transfer("hero", "valentina", int(state.mother_paid), "family_refund"):
+				last_line = "На возврат её денег пока не хватает."
+				return false
+			state.family_refunded = true
+			last_line = "«Сошлось». Валентина пересчитала деньги и убрала квитанцию."
+			population.observe("family_refunded", "home", _now(), ["valentina"], {})
 		"take_earrings":
 			state.earrings = "hero"
 			last_line = "Коробочка лежит у тебя в кармане."
@@ -225,3 +276,16 @@ func _has_bank_docs() -> bool:
 
 func _now() -> int:
 	return int(campaign.state.get("minute", 0))
+
+
+func advance_family(minute: int) -> void:
+	var id := str(state.get("family_contract", ""))
+	if id.is_empty() or state.has("mother_paid"):
+		return
+	var contract: Dictionary = campaign.ledger.state.contracts.get(id, {})
+	if contract.is_empty() or contract.closed != "" or minute <= int(contract.due):
+		return
+	var amount := mini(2400, campaign.ledger.balance("valentina"))
+	var paid := campaign.ledger.repay(id, "valentina", amount, minute)
+	state.mother_paid = paid
+	population.observe("family_loan_overdue", "home", minute, ["valentina"], {"contract":id, "paid":paid})

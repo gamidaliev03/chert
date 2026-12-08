@@ -1,14 +1,20 @@
 extends RefCounted
 
 const FirstWeek = preload("res://sim/first_week.gd")
+const Shop := preload("res://core/first_week_shop.gd")
 
 var director
 var game
 var feedback := ""
+var shop: Shop
 
 func _init(story_director, running_game) -> void:
 	director = story_director
 	game = running_game
+
+
+func set_shop(world) -> void:
+	shop = Shop.new(world)
 
 func panel(point: String) -> bool:
 	var week: FirstWeek = director.week
@@ -47,10 +53,11 @@ func panel(point: String) -> bool:
 				rows.append(["Занять у Риты 500 ₽", _borrow_from_rita])
 			if director.has_method("crew_offer") and director.crew_offer():
 				rows.append(["Позвать Лёху в мастерские", director.invite_crew_partner])
-			if week.state.items.groceries.holder == "hero":
+			if week.can_use_groceries():
 				rows.append(["Отдать продукты Рите", _run.bind(point, "give_groceries", "rita")])
 		"fairground":
-			if week.state.favor_done and director.get("conflict") != null:
+			var seller_present: bool = director.get("conflict") != null and director.conflict.props_on_sale()
+			if seller_present:
 				if int(director.conflict.state.get("charges", 0)) == 0:
 					rows.append(["Сценический травмат «Гастролёр» · 3 хлопка · 240 ₽", director.conflict.buy_prop.bind("stage_popper")])
 				if not director.conflict.state.get("bar", false):
@@ -61,24 +68,38 @@ func panel(point: String) -> bool:
 				rows.append(["Поднять тяжёлый магнит", _run.bind(point, "take_magnet", "")])
 			else:
 				body = "Брезент сложен. Реквизит с ярмарочной звездой уже у тебя."
+			if seller_present:
+				body += "\nПродавец сценического реквизита ждёт у зелёной вывески."
 		"store":
 			heading = "Прилавок"
 			body = "За одежду и закрытые упаковки на соседней улице платят по отдельности."
-			if week.state.items.bag.holder != "hero" or week.state.vehicle.is_empty():
+			if week.groceries_at_checkout():
+				body = "Запечатанный пакет лежит в твоей сумке. Касса у жёлтой разметки."
+				if shop.inside(game.player.global_position):
+					rows.append(["Оплатить продукты · %d ₽" % FirstWeek.ITEMS.groceries.buy, _groceries.bind("buy_goods")])
+					rows.append(["Вернуть пакет на полку", _groceries.bind("put_back_groceries")])
+			elif week.state.items.bag.holder != "hero" or not week.has_transport():
 				body = "Лёха договаривался о партии. Сначала подготовь сумку и машину."
 			else:
 				for id in FirstWeek.ITEMS:
 					var item: Dictionary = FirstWeek.ITEMS[id]
-					if item.has("buy") and week.state.items[id].holder == "store":
+					if id == "groceries" and week.can_take_groceries():
+						if shop.staffed() and shop.inside(game.player.global_position):
+							rows.append(["Положить пакет продуктов в сумку", _groceries.bind("take_groceries")])
+						elif not shop.staffed():
+							body += "\nПродавец приносит пакеты с 08:00 до 20:00."
+					elif id != "groceries" and item.has("buy") and week.state.items[id].holder == "store":
 						rows.append(["%s  ·  %d ₽" % [item.name, int(item.buy)], _run.bind(point, "buy_goods", id)])
+			if week.state.has("groceries_seen"):
+				body += "\nПродавец помнит, как ты ушёл с пакетом без чека."
 		"clothing", "groceries":
 			heading = "Оценщик одежды" if point == "clothing" else "Приёмка упаковок"
 			body = "В окне сверяют вещи и сдвигают квитанцию под стекло."
 			for id in FirstWeek.ITEMS:
 				var item: Dictionary = FirstWeek.ITEMS[id]
-				if item.get("window") == point and week.state.items[id].holder == "hero":
+				if item.get("window") == point and week.state.items[id].holder == "hero" and (id != "groceries" or week.can_use_groceries()):
 					rows.append(["%s  ·  +%d ₽" % [item.name, int(item.sell)], _run.bind(point, "sell_goods", id)])
-			if point == "groceries" and week.state.items.groceries.holder == "hero":
+			if point == "groceries" and week.can_use_groceries():
 				rows.append(["Открыть продукты и перекусить", _run.bind(point, "eat_groceries", "")])
 		"pawnshop":
 			heading = "Расчёт у ломбарда"
@@ -186,6 +207,24 @@ func _run(point: String, verb: String, detail: String) -> bool:
 	feedback = "Пока договориться не вышло."
 	panel(point)
 	return false
+
+
+func _groceries(verb: String) -> void:
+	var week: FirstWeek = director.week
+	if not shop.inside(game.player.global_position):
+		return
+	if week.act("store", verb, "groceries"):
+		var line: String = week.last_line
+		if verb == "buy_goods":
+			line = "Продавец принял %d ₽ и выдал чек." % FirstWeek.ITEMS.groceries.buy
+		elif verb == "put_back_groceries":
+			line = "Пакет остался на прилавке."
+		game._close()
+		game.hud.message(line)
+		game._save()
+	else:
+		feedback = "Не хватает денег или сумка уже у Лёхи."
+		panel("store")
 
 
 func _rita_debt() -> Dictionary:

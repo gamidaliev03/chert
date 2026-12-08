@@ -52,7 +52,7 @@ func transfer(from: String, to: String, amount: int, purpose: String, to_card: b
 	state.transfers.append({
 		"id": state.transfers.size() + 1, "day": int(state.get("day", 1)),
 		"minute": int(state.get("minute", 0)), "from": from, "to": to,
-		"amount": amount, "purpose": purpose, "cash_used": cash_used,
+		"amount": amount, "purpose": purpose, "cash_used": cash_used, "to_card": to_card,
 	})
 	return true
 

@@ -217,7 +217,7 @@ func safe_exit_point(passenger := false, occupied := Vector3.INF) -> Vector3:
 			var query := PhysicsShapeQueryParameters3D.new()
 			query.shape = clearance
 			query.transform = Transform3D(Basis.IDENTITY, exit + Vector3.UP * clearance.height * 0.5)
-			query.collision_mask = OBSTACLES
+			query.collision_mask = OBSTACLES | 8
 			if space.intersect_shape(query, 1).is_empty():
 				return exit
 	return Vector3.INF

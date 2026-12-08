@@ -49,5 +49,8 @@ void fragment() {
 	SPECULAR = .15+dampness*.25;
 	float glass = smoothstep(-.025,.035,ink.b-ink.r) * (1.0 - smoothstep(.51,.74,ink.r));
 	float glow = UV2.y >= 1.5 ? 1.0 : glass;
-	EMISSION = road == 0. ? vec3(.99,.57,.20) * clamp(UV2.y,0.,1.) * glow * night * 1.7 : vec3(0.);
+	float film = smoothstep(.45,.66,patches) * dampness;
+	float grazing = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
+	vec3 gleam = vec3(.024,.035,.052) * film * grazing;
+	EMISSION = road == 0. ? vec3(.99,.57,.20) * clamp(UV2.y,0.,1.) * glow * night * 1.7 : gleam;
 }
