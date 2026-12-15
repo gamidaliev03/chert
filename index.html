@@ -115,6 +115,30 @@ kbd{display:inline-block;min-width:26px;text-align:center;background:#1d2433;col
 #btn-start:active{transform:translateY(4px);box-shadow:0 3px 0 #9e1b22}
 @keyframes breathe{from{filter:brightness(1)}to{filter:brightness(1.12)}}
 #menu-rec{color:#fff;font-weight:800;font-size:14px;text-shadow:0 2px 0 rgba(0,0,0,.4);text-align:right}
+.city-next{display:block;font-size:clamp(15px,1.9vw,21px);font-weight:900;line-height:1;text-decoration:none;letter-spacing:.01em;color:#fff6cf;background:#073d41;padding:.79em 1em;border:2px solid #7be4c9;border-radius:1em;box-shadow:0 4px 0 #042828;margin-bottom:4px}
+.city-next:before{content:"НОВЫЙ ГОРОД";font-size:.58em;color:#7be4c9;letter-spacing:.105em;display:block;margin-bottom:.52em}
+.city-next:hover,.city-next:focus-visible{background:#11534c;outline:2px solid #ffdfa2}
+#menu{overflow-y:auto}
+#menu .start{max-width:100%}
+@media(max-height:680px),(max-width:1190px){
+ .city-next{position:fixed;right:4vw;top:5vh;font-size:clamp(13px,2.65vw,18px);z-index:3}
+ #menu .m-bot{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,33vw);gap:3vw}
+ #menu #btn-start{font-size:clamp(16px,2.2vw,25px);padding:.84em 1.25em;white-space:nowrap}
+ #menu .memo{max-height:51vh;overflow:auto}
+ #menu .hint{text-align:right}
+}
+@media(max-width:670px){
+ #menu .m-bot{grid-template-columns:100%;gap:2vh}
+ #menu .memo{max-height:38vh}
+ #menu .start{align-items:center}
+ #menu .hint{text-align:center}
+ #menu .m-top .sub{max-width:56vw}
+ #menu .m-top h1{font-size:min(18vh,13vw)}
+}
+@media(max-height:490px) and (max-width:670px){
+ #menu .memo{display:none}
+}
+@media(max-height:370px){#menu .m-top .sub{max-width:60vw;font-size:14px}#menu .hint{display:none}}
 .start .hint{color:rgba(255,255,255,.85);font-size:12.5px;font-weight:700;text-shadow:0 1px 0 rgba(0,0,0,.4)}
 #win,#help{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(12,22,58,.55)}
 #help{z-index:25}
@@ -233,6 +257,7 @@ kbd{display:inline-block;min-width:26px;text-align:center;background:#1d2433;col
       <p class="goal">День 1: у тебя стабильная работа и 100 000 ₽. Избавься от них сегодня — иначе останешься человеком и вылетишь из игры. Дальше — стань самым большим чёртом: тяни друзей вниз и живи за их счёт, но помни, кто из них гнилой.</p>
     </div>
     <div class="start">
+      <a class="city-next" href="./city/">За мой счёт&nbsp; ↗</a>
       <div id="menu-rec"></div>
       <button id="btn-start">НАЧАТЬ АВАНТЮРУ</button>
       <div class="hint">Игра захватывает мышь. Esc — освободить курсор.</div>
