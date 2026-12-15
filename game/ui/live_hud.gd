@@ -585,7 +585,7 @@ func _on_scene() -> void:
 	if current=="wanted":
 		message="В РОЗЫСКЕ"
 	elif current=="court":
-		message="СУД"
+		message="СУД  ·  САЛОН" if row.reason=="bus" else "СУД"
 	elif row.assisted:
 		message="СКОРАЯ В ПУТИ"
 	_put(pos+Vector2(80.,27.),message,_fit_line(message,15,127),accent)

@@ -57,6 +57,7 @@ var _env: Environment
 var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _last_sky_hour := -100.0
+var _sun_sample:=-1
 var _cloud := 0.0
 var _mist:=.0
 var _unclouded_fog:=Color.WHITE
@@ -125,24 +126,36 @@ func set_hour(hour: float) -> void:
 		_material(key).set_shader_parameter("night", lamplight)
 	for lamp in _street_lamps:
 		lamp.light_energy = lamplight * 1.5
-	if absf(hour - _last_sky_hour) >= 0.08:
+	if absf(hour - _last_sky_hour) >= 0.012:
 		_last_sky_hour = hour
 		_sky.set_shader_parameter("zenith", Color("#0c183c").lerp(Color("#287ddc"),day).lerp(Color("#644880"),dusk*.66))
 		_sky.set_shader_parameter("horizon", Color("#36486a").lerp(Color("#bbdcfb"),day).lerp(Color("#fc9a69"),dusk*.76))
 		_sky.set_shader_parameter("daylight", day)
 		_sky.set_shader_parameter("dusk", dusk)
-		_sky.set_shader_parameter("sun_dir", Finishes.sun_position(hour))
 	_clear_sun = lerpf(.09,.76,day) + dusk*.085
 	_unclouded_sun = Color("#9cabcb").lerp(Color("#ffdfb6"),day).lerp(Color("#ff984c"),dusk*.74)
 	_weather_light()
-	_sun.rotation = Finishes.sun_angles(hour)
-	_bank.set_hour(hour)
+	sun_track(hour)
 	if is_inside_tree():
 		get_tree().call_group("brod_interiors","daylight",hour)
 	for window in _window_colors:
 		window.emission_energy_multiplier = lerpf(0.73, 0.21, day)
 	for lamp in _pendant_lamps:
 		lamp.light_energy = lerpf(1.47, 0.75, day)
+
+
+# The disc, the directional shadow and the river share one angle.
+# Keep this path independent of updating every window and every street lamp.
+func sun_track(hour:float) -> void:
+	_sun.rotation=Finishes.sun_angles(hour)
+	# Changing a sky uniform can invalidate the environment radiance
+	# cache on WebGL. At normal clock speed a 1/8 minute interval is
+	# under half a screen pixel of travel at the default resolution.
+	var sample:=floori(hour*480.)
+	if sample!=_sun_sample:
+		_sun_sample=sample
+		_sky.set_shader_parameter("sun_dir",_sun.basis.z)
+	_bank.set_hour(hour)
 
 
 func _weather_light() -> void:
@@ -155,7 +168,8 @@ func _weather_light() -> void:
 	_env.ambient_light_energy=_clear_ambient*(1.0-.085*_cloud+.09*_mist)
 	_sun.light_color=_unclouded_sun.lerp(Color("#c1d5ee"),veil*.57)
 	_sun.light_energy=_clear_sun*(1.0-.585*_cloud)*(1.-.49*_mist)
-	_sun.shadow_opacity=1.-.45*_cloud-.23*_mist
+	_sun.shadow_opacity=(.68+.29*_day)*(1.-.54*_cloud-.24*_mist)
+	_bank.air(_cloud,_mist,_drizzle)
 	_env.fog_depth_begin=lerpf(lerpf(124.,63.,_cloud),10.,_mist)
 	_env.fog_depth_end=lerpf(lerpf(804.,324.,_cloud),81.,sqrt(_mist))
 	_env.fog_density=lerpf(lerpf(.46,.81,_cloud),.975,_mist)
@@ -175,6 +189,7 @@ func set_atmosphere(fog:float,drift:Vector2,rain:float) -> void:
 			_sky.set_shader_parameter("cloud_offset",_sheet)
 	if _drizzle!=rain:
 		_drizzle=rain
+		_bank.air(_cloud,_mist,_drizzle)
 		for coating:String in ["asphalt","road_patch","road_line","concrete","curb","bench"]:
 			var surface:ShaderMaterial=_material(coating)
 			surface.set_shader_parameter("brod_drizzle",rain)
@@ -255,6 +270,10 @@ func _lighting() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_max_distance = 44.0
 	_sun.directional_shadow_split_1 = 0.26
+	_sun.directional_shadow_blend_splits = true
+	_sun.directional_shadow_fade_start = .72
+	_sun.shadow_bias = .086
+	_sun.shadow_normal_bias = 1.36
 	add_child(_sun)
 	for daylight in [Color("#ad8862"), Color("#c29a6b"), Color("#ac947d")]:
 		var window := StandardMaterial3D.new()
@@ -797,9 +816,35 @@ func _tree(point: Vector3, size: float) -> void:
 
 
 func _tuft(point: Vector3, size: float) -> void:
-	for index in 3:
-		var yaw := float(index) * 2.39
-		_mesh_stamp("cone", "leaf_b", point + Vector3.UP * 0.13 * size, Vector3(0.091, 0.40, 0.086) * size, Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, 0.34))
+	var heading:=point.x*.273+point.z*3.081
+	var upright:=Basis(Vector3.UP,heading)
+	_mesh_stamp("sprig","leaf_b",point,Vector3.ONE*size,upright)
+
+
+func _sprig() -> ArrayMesh:
+	# Each leaf narrows and bows out from a rooted clump. Two-sided
+	# triangles stay legible against the sand even at a grazing angle.
+	var s:=SurfaceTool.new()
+	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	s.set_smooth_group(-1)
+	for i in 9:
+		var phase:=i*2.398
+		var reach:=Vector3(cos(phase),0.,sin(phase))
+		var side:=reach.cross(Vector3.UP)*(.019+.005*sin(phase*3.))
+		var width:=.092+.063*sin(i*1.92)
+		var root:=reach*width*.24-Vector3.UP*.055
+		var height:=.147+.105*cos(i*1.85)+width*.36
+		var bend:=root+reach*(width*.33)+Vector3.UP*(height*.61+.055)
+		var tip:=root+reach*width+Vector3.UP*(height+.055)
+		var a:=root+side*.7
+		var b:=root-side*.7
+		var c:=bend+side
+		var d:=bend-side
+		for p:Vector3 in [a,b,c,c,b,d,c,d,tip,a,c,b,c,d,b,c,tip,d]:
+			s.add_vertex(p)
+	s.generate_normals()
+	s.index()
+	return s.commit()
 
 
 func _distant_landscape() -> void:
@@ -818,8 +863,8 @@ func _distant_landscape() -> void:
 	for index in 28:
 		var x := -8.0 + index * 2.35
 		var depth := _seed.randf_range(1.1, 4.4)
-		var y := RIVER.near_height(x, depth)
-		_tuft(Vector3(x, y, RIVER.near_bank(x) + depth), _seed.randf_range(1.0, 1.75))
+		var z := RIVER.near_bank(x) + depth
+		_tuft(Vector3(x, RIVER.sample(x,z), z), _seed.randf_range(1.0, 1.75))
 	_dock(25.0)
 
 
@@ -1032,6 +1077,8 @@ func _mesh(primitive: String) -> Mesh:
 			mesh = Solids.rock_mesh()
 		"box":
 			mesh = BoxMesh.new()
+		"sprig":
+			mesh = _sprig()
 		"crown":
 			mesh = _faceted_crown(5, 10)
 		"distant_crown":

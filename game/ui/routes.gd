@@ -74,7 +74,10 @@ func _gui_input(event:InputEvent) -> void:
 			mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 			if tap:
 				accept_event()
-				link.menu(index)
+				if index==3:
+					link.toggle()
+				else:
+					link.menu(index)
 			return
 	for i:int in boxes:
 		if boxes[i].has_point(p):
@@ -185,13 +188,20 @@ func _draw() -> void:
 			draw_string(FONT,place.position+Vector2(36.,23.6),label,HORIZONTAL_ALIGNMENT_LEFT,width-39,16,color)
 	draw_rect(Rect2(0.,0.,size.x,band),INK)
 	draw_rect(Rect2(0.,rect.end.y,size.x,64.),INK)
-	var tab_w:=size.x/3.
-	for i:int in 3:
+	var tab_w:=size.x/4.
+	for i:int in 4:
 		var t:=Rect2(i*tab_w,1.,tab_w-2.,band-6.)
 		tabs.append(t)
-		var active:=mini(page,2)==i
-		draw_rect(t,Color("#214856") if not active else GOLD)
-		_mark(t.get_center(),link.PAGE_NAMES[i].to_upper(),16,INK if active else CREAM,heavy)
+		var active:bool=link.cabin if i==3 else mini(page,2)==i
+		var caption:String
+		if i==3:
+			caption=("✓ " if active else ("" if link.game.hud.touch else "B  "))+"САЛОН"
+		else:
+			caption=link.PAGE_NAMES[i].to_upper()
+		draw_rect(t,(MINT if active else Color("#165b60")) if i==3 else (GOLD if active else Color("#214856")))
+		var width:=heavy.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		var font_size:=clampi(floori(16.*(t.size.x-5.)/maxf(width,1.)),10,16)
+		_mark(t.get_center(),caption,font_size,INK if active else CREAM,heavy)
 	var hint:="Коснись номера на карте" if link.game.hud.touch else "Выбери номер на карте"
 	if focus>=0 and focus<points.size():
 		var picked:Dictionary=points[focus]

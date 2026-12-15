@@ -61,6 +61,7 @@ var paths:Array[Dictionary]
 var shell:Kit
 var trim:Kit
 var features:Kit
+var shore:=preload("res://world/north/reflection.gd").new()
 
 
 func build(parent:Node3D,regions,records:Array[Dictionary],paint:ShaderMaterial,wall:ShaderMaterial) -> void:
@@ -98,6 +99,7 @@ func _house(x:float,z:float,w:float,d:float,floors:int,tone:int,shop:String) -> 
 	var seed := absi(roundi(x*5.12-z*7.41))
 	var coat:Color = WALLS[tone]
 	var roof:Color = ROOFS[(tone+seed%4)%ROOFS.size()]
+	shore.house(x,z,w,foot,top,coat,roof)
 	var mid := Vector3(x,(top+base)*.5,z-d*.5)
 	paths.append({"kind":"building","start":Vector2(left,back),"end":Vector2(right,z)})
 	# A single static volume encloses the shell, including its buried plinth.
@@ -126,6 +128,9 @@ func _house(x:float,z:float,w:float,d:float,floors:int,tone:int,shop:String) -> 
 			var door := face==0 and slot==bays/2 and shop.is_empty()
 			var reserve := 3.59 if shop_bay else (2.71 if door else .35)
 			var count := maxi(1,floori((-y-reserve)/STORY))
+			if face==0:
+				for storey in count:
+					shore.pane(x+center,z,step,origin.y-(storey+.5)*STORY,seed+slot*17+storey*13)
 			var height := count*STORY
 			var a := center-step*.5
 			var e := center+step*.5

@@ -33,6 +33,7 @@ const INTRO:=[
 	"За посылки едет Санёк, ты едешь за компанию. Все города доступны сразу."
 ]
 var game
+var cabin:=false
 var last_stop:=""
 var blocks:=Edges.new()
 var page:=0
@@ -78,6 +79,7 @@ func reason() -> String:
 
 
 func reset() -> void:
+	cabin=false
 	blocks=Edges.new()
 	page=0
 	last_stop=""
@@ -126,6 +128,8 @@ func _priority() -> String:
 
 
 func menu(which:=0) -> void:
+	if game.panel!="city_link":
+		cabin=false
 	if not game.friday.active:
 		return
 	var blocker:=reason()
@@ -191,13 +195,19 @@ func _display(title:String,info:String,story:String) -> void:
 			label="По сюжету   ·   "+label.get_slice("   ·   ",0)
 		var destination:=Edges.from3(stop[1])
 		var minutes:=travel_minutes(stop[1]) if destination.is_finite() else 0
-		if minutes>0:
+		if cabin and destination.is_finite() and game._flat_distance(_here(),stop[1])<10.:
+			label=label.get_slice("   ·   ",0)+"   ·   ты здесь"
+		elif minutes>0:
 			label+="   ·   %d мин"%minutes
 		rows.append([label,go.bind(key)])
 		points.append({"id":key,"label":str(stop[0]).trim_prefix("По делу   ·   ").get_slice("   ·   ",0),"at":destination,"story":key==story})
 	rows.append(["Остаться здесь",game._close])
 	var city:=blocks.district(here)
-	game._open("city_link",city.to_upper()+"    /    САНЁК НА СВЯЗИ",title,info,rows)
+	if cabin:
+		info="Выбери остановку. В салоне можно помочь соседям или устроить переполох."
+		if not game.hud.touch:
+			info+=" F — сразу доехать."
+	game._open("city_link",city.to_upper()+("    /    В САЛОНЕ" if cabin else "    /    САНЁК НА СВЯЗИ"),title,info,rows)
 	board=Board.new()
 	game.hud.add_panel_content(board)
 	var geo:=[]
@@ -232,9 +242,28 @@ func villages(group:=0) -> void:
 	_display("В гости за город","Пять остановок за раз. A и D листают посёлки.","")
 
 
+func toggle() -> void:
+	if game.panel!="city_link" or game.mode!="modal":
+		return
+	if not cabin and game.cabin.blocker()!="":
+		var reason:String=game.cabin.blocker()
+		game._close()
+		game.hud.message(reason)
+		return
+	cabin=not cabin
+	if page>=3:
+		villages(page-3)
+	else:
+		menu(page)
+	game.sound.cue("choose",-17.)
+
+
 func input(event:InputEvent) -> bool:
 	if game.mode!="modal" or game.panel!="city_link" or event.is_echo():
 		return false
+	if event is InputEventKey and event.pressed and event.physical_keycode==KEY_B:
+		toggle()
+		return true
 	if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_0,KEY_KP_0]:
 		menu(2)
 		return true
@@ -255,7 +284,7 @@ func input(event:InputEvent) -> bool:
 func travel_minutes(to:Vector3) -> int:
 	var dist:float=game._flat_distance(_here(),to)
 	if dist<600.:
-		return 0
+		return clampi(ceili(dist/41.)+2,3,15) if cabin and dist>=10. else 0
 	return ceili(dist/156.)+3
 
 
@@ -292,7 +321,7 @@ func _landing(terrain,at:Vector3) -> Vector3:
 	return Vector3.INF
 
 
-func go(id:String) -> void:
+func go(id:String,ride_time:=-1) -> void:
 	if not offer.has(id) or not reason().is_empty() or game.panel!="city_link":
 		return
 	if id=="villages":
@@ -307,7 +336,10 @@ func go(id:String) -> void:
 	var stop:Array=offer[id]
 	var at:Vector3=stop[1]
 	var from:Vector3=actor.position
-	var minutes:=travel_minutes(at)
+	var minutes:=travel_minutes(at) if ride_time<0 else ride_time
+	if cabin and ride_time<0:
+		game.cabin.city(id,at,minutes)
+		return
 	var heading:float=stop[2]
 	terrain.follow(at,true)
 	var place:=Vector3.INF

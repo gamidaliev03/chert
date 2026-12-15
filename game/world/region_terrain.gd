@@ -37,7 +37,18 @@ const LIPKI_FIELDS := [
 	[Vector2(-51, 53), Vector2(53, 62), -2.4],
 ]
 
+# 384 pages cover 22 km² of terrain with 768 KiB of double precision
+# samples. A once-visited village no longer pins thousands of dictionary keys.
+const MAX_PAGES := 384
+class HeightPage:
+	var samples := PackedFloat64Array()
+	func _init() -> void:
+		samples.resize(256)
+		samples.fill(INF)
 var _height_map := {}
+var _height_ring: Array[Vector2i] = []
+var _last_page: HeightPage
+var _last_address := Vector2i(999999, 999999)
 var _terraces: Array[Vector3] = []
 var _towns: Array[Vector2] = []
 var _relief := FastNoiseLite.new()
@@ -60,6 +71,9 @@ func configure(towns: Array[Vector2], terrain_seed: int) -> void:
 	_water.set_shader_parameter("regional", true)
 	_water_tile.size = Vector2(CELL_SIZE, CELL_SIZE)
 	_height_map.clear()
+	_height_ring.clear()
+	_last_page = null
+	_last_address = Vector2i(999999, 999999)
 	_terraces.clear()
 	for site: Array in BREWERIES.values():
 		var town := Atlas.world(Atlas.SETTLEMENTS[site[0]])
@@ -226,9 +240,22 @@ static func ground_facets(outline: PackedVector2Array) -> Array[PackedVector2Arr
 
 
 func _height_at(index: Vector2i) -> float:
-	if not _height_map.has(index):
-		_height_map[index] = raw_height(index.x * STEP, index.y * STEP)
-	return _height_map[index]
+	var page := Vector2i(index.x >> 4, index.y >> 4)
+	if page != _last_address or _last_page == null:
+		_last_address = page
+		_last_page = _height_map.get(page)
+		if _last_page == null:
+			if _height_ring.size() >= MAX_PAGES:
+				_height_map.erase(_height_ring.pop_front())
+			_last_page = HeightPage.new()
+			_height_ring.append(page)
+			_height_map[page] = _last_page
+	var slot := ((index.y & 15) << 4) | (index.x & 15)
+	var elevation := _last_page.samples[slot]
+	if elevation == INF:
+		elevation = raw_height(index.x * STEP, index.y * STEP)
+		_last_page.samples[slot] = elevation
+	return elevation
 
 
 func cell_mesh(where: Vector2i, parent: Node3D) -> void:

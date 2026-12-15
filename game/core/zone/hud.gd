@@ -164,7 +164,7 @@ func _cover() -> void:
 	box(Rect2(x,y,273.,39.),GOLD,7)
 	type("ОСОБАЯ ГЛАВА   /   БРОД",Vector2(x+15.,y+20.),17,INK,2)
 	type("Двор № 12",Vector2(x-3.,y+111.),82,MILK,2,0,590.)
-	var reason:="Тренировка" if chapter.book.practice else "После суда" if chapter.book.reason=="traffic" else "Приговор"
+	var reason:String={"practice":"Тренировка","traffic":"После суда","bus":"Маршрутка"}.get(chapter.book.reason,"Приговор")
 	icon("clock",Vector2(x+14.,y+188.),GOLD,16.)
 	type(reason+"    ·    "+Record.hours(chapter.book.card.minutes),Vector2(x+44.,y+188.),23,GOLD,1)
 	copy(split_text("Заработай три отметки и выйди своим. Или назови знакомых и сократи срок. В городе это запомнят.",24,475.),Vector2(x,y+248.),24,32.,MILK)

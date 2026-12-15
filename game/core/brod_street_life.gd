@@ -1105,8 +1105,19 @@ func _align_bubble() -> void:
 		return
 	var unit:=maxf(.01,viewport.y*_bubble.pixel_size)
 	var margin:=minf(viewport.x*.47,float(_bubble.get_meta("half_width",100.))*unit+9.)
-	var offset:=clampf(point.x,margin,viewport.x-margin)-point.x
-	_bubble.offset=Vector2(offset/unit,0)
+	var desired:=clampf(point.x,margin,viewport.x-margin)
+	var marker:Control=game.hud.marker
+	if marker.is_visible_in_tree():
+		var badge:Rect2=marker.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,marker.size)
+		var above:=39. if _bubble.text.contains("\n") else 21.
+		if badge.grow_individual(margin,above*unit+6.,margin,above*unit+6.).has_point(Vector2(desired,point.y)):
+			var left:=badge.position.x-margin
+			var right:=badge.end.x+margin
+			if left>=margin and (right>viewport.x-margin or desired<badge.get_center().x):
+				desired=left
+			elif right<=viewport.x-margin:
+				desired=right
+	_bubble.offset=Vector2((desired-point.x)/unit,0)
 
 
 func _say(actor: Node3D, words: String, gesture: String, expression := "curious") -> void:

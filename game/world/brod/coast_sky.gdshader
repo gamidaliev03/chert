@@ -59,6 +59,15 @@ void sky() {
 	paint=mix(paint,painted_dusk,warm*.54*(1.-rock));
 	paint+=vec3(.37,.18,.064)*warm*pow(1.-max(dir.y,0.),1.5)*(1.-rock);
 	paint+=vec3(1.,.56,.25)*pow(to_sun,138.)*(.42+.49*dusk)*daylight*(1.-rock);
+	// A softly feathered fan anchored to the solar plane. Using the sky
+	// direction keeps a ray fixed when the camera turns. No screen UVs.
+	vec3 tangent=normalize(vec3(sun_dir.z,0.,-sun_dir.x));
+	vec2 plane=vec2(dot(dir,tangent),dot(dir,cross(sun_dir,tangent)));
+	float a=atan(plane.y,abs(plane.x)<.00001?.00001:plane.x);
+	float ribs=.53+.2*cos(a*13.+1.3)+.16*cos(a*21.-.9)+.11*cos(a*37.+1.17);
+	float shafts=pow(ribs,2.)*smoothstep(.69,.984,to_sun)*(1.-smoothstep(.999,.99985,to_sun));
+	shafts*=daylight*(.068+.158*dusk+.09*cloud_cover)*(1.-cloud_cover*.93);
+	paint+=mix(vec3(.92,.82,.63),vec3(1.,.59,.24),dusk)*shafts*(1.-rock)*(1.-sea_mist);
 	float disc=smoothstep(.99953,.99988,to_sun)*(1.-rock);
 	paint+=mix(vec3(.64,.72,.88),vec3(1.,.91,.66),daylight)*disc;
 	float veil=(1.-smoothstep(.008,.248,elev))*(.53+.13*cloud_cover);

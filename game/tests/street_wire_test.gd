@@ -56,6 +56,12 @@ func _unit() -> void:
 	var rep:=Vice.new(shared)
 	var news:=Wire.new(shared)
 	_ok(not news.public_face() and not news.barred("casino"),"No spoiler")
+	rep.book.story.seats={"people":{OWNER:{"minute":668,"kind":"seat"}}}
+	_ok(news.has_news() and news.reaction(OWNER,"market",false).get("why")=="minibus","Бывший попутчик помнит помощь")
+	_ok(news.reaction(HIDDEN,"market",false).is_empty(),"Другой пассажир не получает память о чужом рейсе")
+	rep.book.story.seats.people[OWNER].saw=true
+	_ok(news.reaction(OWNER,"market",false).is_empty(),"После скандала уже не до благодарности")
+	rep.book.story.erase("seats")
 	rep.act("test/noone","grab",OWNER,"Пропал экран",[],0,"yard")
 	shared.minute+=340
 	_ok(news.reaction(OWNER,"brod",false).is_empty(),"Owner was away")

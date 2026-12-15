@@ -264,12 +264,12 @@ func _structure() -> void:
 		b.box(top+Vector3.DOWN*.993,Vector3(5.165,.145,.911),Kit.METAL,Kit.BRASS)
 		for hand:int in [-1,1]:
 			var x := BX+1.76*hand
-			var foot := Vector3(x,Plan.earth(ground,x,z)-.4,z)
+			var foot := Vector3(x,Plan.pier_bottom(ground,x,z),z)
 			var cap := top+Vector3(1.76*hand,-.971,0.)
 			if foot.y>=cap.y:
 				continue
 			b.box((foot+cap)*.5,Vector3(.67,cap.y-foot.y,.74),Kit.PLASTER,Kit.BONE,2.,true)
-			b.box(foot+Vector3.UP*.554,Vector3(.939,1.11,1.17),Kit.BRICK,Kit.CREAM)
+			b.box(foot+Vector3.UP*.554,Vector3(.939,1.11,1.17),Kit.BRICK,Kit.CREAM,2.,true)
 			b.beam(cap-Vector3.UP*.956,cap+Vector3.RIGHT*.704*hand,.433,Kit.LAGOON)
 	Kit.haloes(host,b.bulbs,1.54,halo)
 	b.publish(host,"SunnyBridge",finish,415.)

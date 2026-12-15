@@ -9,6 +9,32 @@ uniform vec2 sweep=vec2(0.);
 uniform float run=0.;
 uniform float flash=0.;
 uniform bool light_mode=false;
+uniform int stock=0;
+
+// Grade the 3D scene in display space, never the HUD. A pure mix at
+// both ends keeps black ink and luminous signs from growing a halo.
+vec3 film(vec3 rgb){
+	vec3 c=clamp(rgb,vec3(0.),vec3(1.));
+	float y=dot(c,vec3(.2126,.7152,.0722));
+	float shoulder=4.*y*(1.-y);
+	vec3 ink=c;
+	if(stock==1){
+		vec3 tint=mix(vec3(-.036,.014,.051),vec3(.061,.026,-.059),smoothstep(.06,.86,y));
+		ink+=shoulder*(tint+(c-y)*.097+vec3((y-.47)*.068));
+	}else if(stock==2){
+		// Simulate the retained silver with a luminance overlay; ease
+		// the roll-off under street lamps and preserve the dark lane.
+		vec3 silver=mix(2.*c*y,1.-2.*(1.-c)*(1.-y),smoothstep(.31,.69,y));
+		ink=mix(c,silver,.48);
+		ink=mix(ink,vec3(dot(ink,vec3(.2126,.7152,.0722))),.37);
+		ink+=vec3(.002,.009,.017)*shoulder+vec3(.008,.012,.023)*(1.-smoothstep(.08,.48,y));
+	}else{
+		vec3 low=vec3(.043,-.011,.084);
+		vec3 high=vec3(.071,-.007,.013);
+		ink+=shoulder*(mix(low,high,smoothstep(.17,.77,y))+(c-y)*.23);
+	}
+	return clamp(ink,vec3(0.),vec3(1.));
+}
 
 void fragment(){
 	vec2 p=SCREEN_UV;
@@ -36,5 +62,6 @@ void fragment(){
 	float rim=smoothstep(.37,.744,dist);
 	result*=1.-rim*(.081*strength+.05*flash);
 	result+=vec3(.073,.046,.014)*rim*flash;
+	if (stock>0)result=film(result);
 	COLOR=vec4(result,1.);
 }

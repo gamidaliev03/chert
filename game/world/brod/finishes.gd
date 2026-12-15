@@ -58,7 +58,13 @@ static func dusk(hour: float) -> float:
 static func sun_angles(hour: float) -> Vector3:
 	var elevation := 6. + 52.*maxf(.0,sin((hour-6.22)*TAU/24.))
 	elevation += 24.*(1.-smoothstep(.0,.16,daylight(hour)))
-	return Vector3(deg_to_rad(-elevation),deg_to_rad(72.-(hour-8.)*13.),.0)
+	# The moon takes the same arc across midnight. Match both value
+	# and tangent at 20:00 and 04:00, without a 48-degree jump at 00:00.
+	var azimuth:=72.-(hour-8.)*13.
+	azimuth-=48.*smoothstep(20.,28.,hour+24. if hour<4. else hour)
+	if hour<4.:
+		azimuth+=48.
+	return Vector3(deg_to_rad(-elevation),deg_to_rad(azimuth),.0)
 
 
 static func sun_position(hour: float) -> Vector3:

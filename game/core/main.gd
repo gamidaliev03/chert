@@ -7,10 +7,12 @@ const Infamy:=preload("res://sim/infamy.gd")
 var infamy:Infamy
 var hurry:=false
 var episodes:=preload("res://core/episodes.gd").new(self)
+var council:=preload("res://core/council_route.gd").new(self)
 var dares:=preload("res://core/yard_dares.gd").new(self)
 var porch:=preload("res://core/porch_play.gd").new(self)
 var road:=preload("res://core/road_guard.gd").new(self)
 var patrol:=preload("res://core/collection_patrol.gd").new(self)
+var cabin:=preload("res://core/cabin_link.gd").new(self)
 var trips:=preload("res://core/city_link.gd").new(self)
 const Clock := preload("res://sim/world_clock.gd")
 const WorldWeather := preload("res://sim/world_weather.gd")
@@ -687,12 +689,14 @@ func _request_new(campaign_mode: bool) -> void:
 
 
 func _reset_feel() -> void:
+	council.stop()
 	episodes.stop()
 	lens.clear()
 	patrol.reset()
 	road.reset()
 	porch.reset()
 	keys.reset()
+	cabin.reset()
 	trips.reset()
 	scooter.drop(self)
 	scooter=preload("res://core/street_cart.gd").new()
@@ -881,6 +885,8 @@ func _advance_time(delta: float) -> void:
 		friday.follow_early_landscape(player.position, minutes / 60.0)
 		world.call("set_hour", minutes / 60.0)
 		dressing.set_hour(minutes / 60.0)
+	else:
+		world.sun_track(minutes / 60.0)
 	var absolute_minute := friday.absolute_minute if friday.active else (int(dinner.state.day) - 1) * WorldWeather.DAY + minutes
 	var sample := floori(absolute_minute * 4.0)
 	var landscape: Node3D = friday.landscape if friday.region == null else friday.region.regions
@@ -889,7 +895,10 @@ func _advance_time(delta: float) -> void:
 		last_weather_sample = sample
 		var forecast := WorldWeather.at(absolute_minute)
 		air_mass=WorldWeather.air(absolute_minute,forecast)
-		world.call("set_atmosphere",air_mass.fog,air_mass.sheet,float(forecast.precipitation) if forecast.season!=2 else .0)
+		var rainfall:=float(forecast.precipitation) if forecast.season!=2 else .0
+		world.call("set_atmosphere",air_mass.fog,air_mass.sheet,rainfall)
+		if is_instance_valid(landscape):
+			landscape.water_air(Vector3(forecast.cloud,air_mass.fog,rainfall))
 		if is_instance_valid(landscape) and (forecast.precipitation!=weather.precipitation or landscape_id!=weather_landscape_id):
 			landscape.quarters.rainfall(.0 if forecast.season==2 else forecast.precipitation)
 		if forecast != weather or landscape_id != weather_landscape_id:
@@ -1766,6 +1775,7 @@ func _phone() -> void:
 	if friday.active:
 		rows.append(["Забеги и заезды · T",street_games.directory])
 		rows.append(["Фотоальбом  ·  %d/6"%album.count_cards(),album.gallery])
+	rows.append_array(council.phone_rows())
 	rows.append_array(friday.phone_rows())
 	if friday.active:
 		rows.append(["По городу без ожидания   ·   H",trips.menu])
@@ -1851,7 +1861,7 @@ func _reputation_page(page: int) -> void:
 
 
 func _help(from_title: bool) -> void:
-	var controls_text:="WASD или стрелки — идти. Shift — бежать. Пробел — прыгнуть, C — присесть. На бегу C — подкат. Клик по сцене включает обзор мышью. Можно зажать правую кнопку. Колесо меняет расстояние, X поворачивает к цели. Z и B вращают камеру.\n\nR на улице — достать или сложить самокат. Удерживай W для толчков, Shift для разгона, A и D для поворота. S — тормоз. Зажми пробел и нажми C в начале прыжка. Успеешь поймать деку — получишь ускорение. E у цели складывает самокат. На геймпаде — крестовина влево.\n\nE — действовать, F — сесть или выйти. В машине пробел — ручник, R — радио. Q — затеять ссору, C — защититься. В диалогах выбирай цифрой, мышью или стрелками и Enter.\n\nH — вызвать Санька. 1 — центр, 2 — к делу, 0 — по краю. В меню Санька A и D листают районы. J — дела, M — карта, I — вещи, T — заезды, L — горка с тележкой, Tab — телефон. Esc или P — пауза. Геймпад — левый стик для ходьбы, правый для обзора, A — действие, B — прыжок, X — транспорт, Y — телефон, RB — бег.\n\nK — фото, R — ракурс, E — снять. Y — фотоальбом. Фотозадания газеты можно выполнять по пути."
+	var controls_text:="WASD или стрелки — идти. Shift — бежать. Пробел — прыгнуть, C — присесть. На бегу C — подкат. Клик по сцене включает обзор мышью. Можно зажать правую кнопку. Колесо меняет расстояние, X поворачивает к цели. Z и B вращают камеру.\n\nR на улице — достать или сложить самокат. Удерживай W для толчков, Shift для разгона, A и D для поворота. S — тормоз. Зажми пробел и нажми C в начале прыжка. Успеешь поймать деку — получишь ускорение. E у цели складывает самокат. На геймпаде — крестовина влево.\n\nE — действовать, F — сесть или выйти. В машине пробел — ручник, R — радио. Q — затеять ссору, C — защититься. В диалогах выбирай цифрой, мышью или стрелками и Enter.\n\nH — вызвать Санька. 1 — центр, 2 — к делу, 0 — по краю. В меню Санька A и D листают районы, B — в салон маршрутки. В ней 1–5 — место, E — помочь, Q — пошалить, F — доехать. J — дела, M — карта, I — вещи, T — заезды, L — горка с тележкой, Tab — телефон. Esc или P — пауза. Геймпад — левый стик для ходьбы, правый для обзора, A — действие, B — прыжок, X — транспорт, Y — телефон, RB — бег.\n\nK — фото, R — ракурс, E — снять. Y — фотоальбом. Фотозадания газеты можно выполнять по пути."
 	if hud.touch:
 		controls_text="Джойстик слева отвечает за ходьбу. Веди к краю, чтобы бежать. Веди пальцем справа, чтобы осмотреться. «Цель» поворачивает к метке на карте. Жёлтая подсказка работает как кнопка.\n\nНа бегу нажми «Вниз» для подката. «Прыжок» можно удерживать. На самокате оттолкнись, прыгни и нажми «Трюк» в начале полёта. Джойстик вниз тормозит.\n\n«Кадр» останавливает время. В меню «Ещё» есть фотоальбом с заданиями, девять трасс и вещи. Через «Тел.» можно позвать такси, найти долг и узнать новости."
 	_open("help_title" if from_title else "help", "ЧЁРТ    /    ЗА МОЙ СЧЁТ", "Как играть",controls_text,
@@ -1860,7 +1870,7 @@ func _help(from_title: bool) -> void:
 			["Звук  ·  %s" % ("выключен" if muted else "включён"), _toggle_mute.bind(from_title)],
 			["Музыка  ·  %s" % ("вкл" if sound.score_on else "выкл"), _toggle_music.bind(from_title)],
 			["Чувствительность обзора  ·  %d%%" % roundi(player.mouse_speed*100),_sensitivity.bind(from_title)],
-			["Камера  ·  "+("Спокойно" if hud.reduced else "Движение и размытие"), _lens_options.bind(from_title)],
+			["Камера и цвет  ·  "+("Спокойно" if hud.reduced else Lens.PALETTES[lens.stock]), _lens_options.bind(from_title)],
 			["Подсказки клавиш  ·  %s" % ("выкл" if hud.hide_tips else "вкл"), _toggle_controls.bind(from_title)],
 			["Музыка и голоса", _audio_credits.bind(from_title)],
 			["Детализация  ·  "+str(["Экономная","Чёткая","Высокая"][screen_quality]), _video.bind(from_title)],
@@ -1909,6 +1919,7 @@ func _load_preferences() -> void:
 		fx.reduced = hud.reduced
 		lens.shake=clampi(int(prefs.get("shake",2)),0,3)
 		lens.blur=clampi(int(prefs.get("blur",2)),0,3)
+		lens.stock=clampi(int(prefs.get("palette",0)),0,Lens.PALETTES.size()-1)
 		player.mouse_speed = clampf(float(prefs.get("sensitivity",1.0)),.65,1.4)
 		sound.score_on = bool(prefs.get("music",true))
 		if prefs.get("quiet") is bool:
@@ -1921,7 +1932,7 @@ func _load_preferences() -> void:
 
 
 func _save_preferences() -> void:
-	var raw := JSON.stringify({"cart_scores":downhill.solo,"quiet": quiet, "screen_quality":screen_quality, "muted": muted, "music":sound.score_on,"sensitivity":player.mouse_speed,"reduced":hud.reduced,"shake":lens.shake,"blur":lens.blur,"no_hints":hud.hide_tips})
+	var raw := JSON.stringify({"cart_scores":downhill.solo,"quiet": quiet, "screen_quality":screen_quality, "muted": muted, "music":sound.score_on,"sensitivity":player.mouse_speed,"reduced":hud.reduced,"shake":lens.shake,"blur":lens.blur,"palette":lens.stock,"no_hints":hud.hide_tips})
 	if OS.has_feature("web"):
 		var storage := JavaScriptBridge.get_interface("chertStorage")
 		if storage != null:
@@ -2027,6 +2038,14 @@ func _refresh_readout(delta: float) -> void:
 	sound.portable = bool(dinner.state.get("pocket_radio", false))
 	sound.location(visit_was_inside or not friday.room.is_empty(), driving, player.velocity, raining)
 	_publish_qa()
+
+
+## Suspend the previous optional route. Progress and mandatory jobs survive.
+func switch_pin(next := "") -> void:
+	if next!="council":
+		council.track(false)
+	if next!="yard" and dares.active():
+		dares.route.logbook.active=""
 
 
 func _objective() -> String:
@@ -2238,7 +2257,13 @@ func _publish_qa() -> void:
 		"nav_pin": [radar_target.x, radar_target.z] if radar_target.is_finite() else [],
 		"mall": {"town":friday.region.malls.town, "book":friday.region.malls.accounts.book} if friday.region != null and friday.region.malls != null else {},
 		"mayor_street": {"available":friday.region.mayor_street.available(),"covered":friday.region.mayor_street.guarding(),"record":friday.region.mayor_street.record} if friday.region != null else {},
-		"dare":dares.report(),"wire":friday.street_people.echo_report() if is_instance_valid(friday.street_people) else {},
+		"coach":cabin.report(),"council":council.report(),"dare":dares.report(),"wire":friday.street_people.echo_report() if is_instance_valid(friday.street_people) else {},
+		"memory":{"nodes":get_tree().get_node_count(), "orphans":Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
+			"objects":Performance.get_monitor(Performance.OBJECT_COUNT), "resources":Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+			"bytes":OS.get_static_memory_usage(),"peak":OS.get_static_memory_peak_usage(),
+			"roads":terrain._road_cache.size() if is_instance_valid(terrain) else 0,
+			"hits":terrain._road_hits if is_instance_valid(terrain) else 0,
+			"pages":terrain._terrain._height_map.size() if is_instance_valid(terrain) else 0},
 		"street_people": walkers, "ground_cells": terrain._cells.size() if is_instance_valid(terrain) else 0,
 		"detail_cells": terrain._detail_at.size() if is_instance_valid(terrain) else 0,
 		"pursuit": friday.region.pursuit.tracks if friday.region != null and friday.region.pursuit != null else {},
@@ -2315,7 +2340,7 @@ func _read_view(delta: float) -> void:
 			# Holding guidance eases the last step near a door or a person.
 			if not street_games.gates() and radar_target.is_finite() and Input.is_action_pressed("look_goal") and Input.is_action_pressed("move_forward") and not Input.is_action_pressed("move_left") and not Input.is_action_pressed("move_right"):
 				var dist := _flat_distance(player.position,radar_target)
-				var close_to := 1.48 if context.begins_with("serial/") or context in ["chief","olya","mother"] else .84
+				var close_to := 1.48 if context.begins_with("serial/") or context.begins_with("council/") or context in ["chief","olya","mother"] else .84
 				player.precise_stop=smoothstep(close_to-.08,close_to+1.11,dist)
 			player.pitch = lerpf(player.pitch,-.24,1-exp(-delta*9.0))
 
@@ -2399,6 +2424,11 @@ func _activity() -> void:
 			status = "Подмена  ·  без срока" if friday.campaign.progress.has("overtime") else "До субботы, 08:00"
 		else:
 			status = "Слава    %d/20" % recognized
+		var council_title := council.chapter_label()
+		if not council_title.is_empty():
+			title = council_title
+			fraction = council.chapter_fraction()
+			status = council.chapter_status()
 		if dares.guiding():
 			var task:=dares.route.running()
 			title="Во дворе   ·   "+str(dares.Day.DEF[task.key][0])
@@ -2425,16 +2455,18 @@ func _lens_options(from_title:bool) -> void:
 	var caption:="Скорость размывает края. На кочках и в поворотах камера следует за корпусом."
 	if hud.reduced:
 		caption="Действует спокойный режим. Размытие, тряска и вибрация отключены. Твои настройки сохранятся."
-	_open("lens_options","ОБЗОР","Камера в движении",caption,[
+	_open("lens_options","ОБЗОР","Камера и цвет",caption,[
 		["Спокойный режим   ·   "+("вкл" if hud.reduced else "выкл"),_lens_set.bind(from_title,"rest")],
 		["Отклик камеры   ·   "+grades[lens.shake],_lens_set.bind(from_title,"shake")],
 		["Размытие в движении   ·   "+grades[lens.blur],_lens_set.bind(from_title,"blur")],
+		["Палитра   ·   "+Lens.PALETTES[lens.stock],_lens_set.bind(from_title,"palette")],
 		["К настройкам",_help.bind(from_title)]])
 
 
 func _lens_set(from_title:bool,which:String) -> void:
 	match which:
 		"rest":hud.reduced=not hud.reduced
+		"palette":lens.stock=(lens.stock+1)%Lens.PALETTES.size()
 		"shake":
 			hud.reduced=false
 			lens.shake=(lens.shake+1)%4

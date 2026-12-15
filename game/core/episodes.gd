@@ -4,6 +4,8 @@ extends RefCounted
 ## the camera, focus and movement. The settlement callback runs only once.
 const Neighbors:=preload("res://core/neighbors/neighbors.gd")
 const Pawn:=preload("res://core/pawn/pawn.gd")
+const Minibus:=preload("res://core/minibus/minibus.gd")
+const Council:=preload("res://core/council/council.gd")
 const Zone:=preload("res://core/zone/zone.gd")
 const Pursuit:=preload("res://core/pursuit/pursuit.gd")
 const Collectors:=preload("res://core/collectors/collectors.gd")
@@ -18,7 +20,11 @@ var serial:=0
 
 func _init(owner) -> void:
 	game=owner
-	scenes={"pawn":Pawn.new(owner),"neighbors":Neighbors.new(owner),"zone":Zone.new(owner),"collectors":Collectors.new(owner),"pursuit":Pursuit.new(owner)}
+	scenes={
+		"council":Council.new(owner),"minibus":Minibus.new(owner),
+		"pawn":Pawn.new(owner),"neighbors":Neighbors.new(owner),
+		"zone":Zone.new(owner),"collectors":Collectors.new(owner),"pursuit":Pursuit.new(owner)
+	}
 
 
 func open(which:String,done:Callable,options:Dictionary={}) -> bool:

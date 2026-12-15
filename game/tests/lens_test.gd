@@ -47,5 +47,19 @@ func _run_episode() -> void:
 	for n in 30:
 		lens._process(.016)
 	_check(not lens.frame.visible,"Shutter independently switchable")
+	for choice in lens.PALETTES.size():
+		lens.stock=choice
+		game.hud.reduced=true
+		lens._process(.016)
+		_check(lens.frame.visible==(choice!=0),"Цвет в спокойном режиме "+str(choice))
+		_check(lens.shader.get_shader_parameter("stock")==choice,"Палитра")
+		if choice!=0:
+			_check(lens.shader.get_shader_parameter("run")==.0 and lens.shader.get_shader_parameter("flash")==.0 and lens.shader.get_shader_parameter("sweep")==Vector2.ZERO,"На паузе нет следов движения")
+	game.mode="title"
+	lens._process(.016)
+	_check(not lens.frame.visible,"Фильтр не влияет на заставку и титры")
+	lens.stock=0
+	game.hud.reduced=false
+	game.mode="play"
 	print("Оптика · 24, 30, 60, 144 кадра, поворот, удар, остановка, пауза и настройки.")
 

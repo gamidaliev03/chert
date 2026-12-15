@@ -5,12 +5,16 @@ extends CanvasLayer
 ## centre; suspension, running, stops and steering have distinct springs.
 const GLASS:=preload("res://ui/shutter.gdshader")
 const SHAKE:=[.0,.52,1.,1.28]
+const PALETTES:=["Натуральная","Летняя плёнка","Bleach bypass","Неон"]
 const BLUR:=[.0,.50,1.,1.35]
 var game
 var shader:=ShaderMaterial.new()
 var frame:ColorRect
 var shake:=2
 var blur:=2
+var stock:=0
+var _applied:=-1
+var _clear_glass:=false
 var power:=.0
 var streak:=Vector2.ZERO
 var point:=Vector2(.5,.45)
@@ -73,6 +77,18 @@ func clear() -> void:
 		frame.hide()
 
 
+func _still(on:bool=true)->void:
+	if not on or stock==0:
+		frame.hide()
+		return
+	if not _clear_glass:
+		shader.set_shader_parameter("sweep",Vector2.ZERO)
+		shader.set_shader_parameter("run",.0)
+		shader.set_shader_parameter("flash",.0)
+		_clear_glass=true
+	frame.show()
+
+
 func intensity() -> float:
 	return .0 if game.hud.reduced else float(SHAKE[shake])
 
@@ -102,6 +118,10 @@ func _process(delta:float) -> void:
 		return
 	var dt:=clampf(delta,.001,.09)
 	var next:=str(game.mode)
+	if _applied!=stock:
+		stock=clampi(stock,0,PALETTES.size()-1)
+		_applied=stock
+		shader.set_shader_parameter("stock",stock)
 	if next=="cart" and (game.downhill.step!="run" or not is_instance_valid(game.downhill.camera)):
 		next=""
 	if next=="pursuit" and (game.episodes.host==null or game.episodes.host.mode!="running" or game.episodes.host.paused):
@@ -113,6 +133,7 @@ func _process(delta:float) -> void:
 	else:
 		if source!="":
 			clear()
+		_still(next in ["play","cart","pursuit","modal","photo","ferris","building","minibus","zone"])
 		return
 	_elapsed+=dt
 	_stable+=dt
@@ -199,7 +220,7 @@ func _street(dt:float) -> void:
 func _shutter(dt:float,cam:Camera3D,motion:float,slide:float,bump:float,anchor:float) -> void:
 	var strength:=float(BLUR[blur])
 	if strength<.01:
-		frame.hide()
+		_still()
 		power=.0
 		return
 	var look:Vector3=-cam.global_basis.z
@@ -219,8 +240,9 @@ func _shutter(dt:float,cam:Camera3D,motion:float,slide:float,bump:float,anchor:f
 	var lateral:=Vector2(slide*.012,0.)+_turn*.0045*smoothstep(.28,1.41,_turn.length())
 	streak=streak.lerp(lateral.limit_length(.021)*u,t)
 	if power<.065 and streak.length()<.0035 and shock<.10:
-		frame.hide()
+		_still()
 		return
+	_clear_glass=false
 	frame.show()
 	shader.set_shader_parameter("focus",point)
 	shader.set_shader_parameter("sweep",streak)
@@ -230,5 +252,5 @@ func _shutter(dt:float,cam:Camera3D,motion:float,slide:float,bump:float,anchor:f
 
 
 func report() -> Dictionary:
-	return {"mode":source,"shake":shake,"blur":blur,"power":power,"slip":streak.length(),"bank":bank,"punch":wave.length(),"impulses":events,"active":frame.visible if frame else false}
+	return {"mode":source,"shake":shake,"blur":blur,"stock":stock,"power":power,"slip":streak.length(),"bank":bank,"punch":wave.length(),"impulses":events,"active":frame.visible if frame else false}
 

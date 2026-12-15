@@ -143,6 +143,8 @@ func snapshot() -> Dictionary:
 
 
 func advance(delta: float) -> void:
+	if is_instance_valid(rooms):
+		rooms.lobby.follow(game.player.position, game.camera.position, delta)
 	if _resolve_critical_health():
 		return
 	if started:
@@ -160,6 +162,7 @@ func advance(delta: float) -> void:
 		street_people.advance(delta, landscape)
 	hospital.update()
 	conflict.update(delta)
+	game.cabin.advance()
 	if _resolve_critical_health():
 		return
 	var call := phone.active()
@@ -1183,6 +1186,7 @@ func _street_pin(id: String) -> void:
 	if id.is_empty():
 		game.dinner.state.erase("chosen_street")
 	else:
+		game.switch_pin()
 		game.dinner.state.chosen_street = id
 		game.hud.message("Метка · %s. Снять на карте M." % OpenWorld.BROD_MAP[id][0])
 	game._close()

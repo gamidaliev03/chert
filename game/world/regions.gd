@@ -79,6 +79,16 @@ var _home_checked_at := Vector3.INF
 var _roads := {}
 var _objects := {}
 var _segments := {}
+# Only immutable geometry and its matching collision shape can survive a trip.
+# Terrain and game actors remain owned by their normal 5 × 5 grid.
+const ROAD_LIMIT := 36
+const ROAD_TRIANGLES := 23500
+var _road_cache := {}
+var _road_lru: Array[Vector2i] = []
+var _road_triangles := 0
+var _road_hits := 0
+var _hour_sample := -1
+var _strip_vertices := {}
 var _cottage_lanes := {}
 var _lengths := {}
 var _main_road_spurs: Array[PackedVector2Array] = []
@@ -234,8 +244,16 @@ func set_weather(season: int, wetness: Variant) -> void:
 	quarters.set_weather(season, wet)
 
 
+func water_air(air:Vector3) -> void:
+	_terrain._water.set_shader_parameter("air_mass",air)
+
+
 func set_hour(hour: float) -> void:
 	_terrain.set_hour(hour)
+	var sample:=floori(hour*480.)
+	if _hour_sample==sample:
+		return
+	_hour_sample=sample
 	_dress.set_hour(hour)
 	_road_finish.set_shader_parameter("night",1.-Finishes.daylight(hour))
 	_harbor.set_hour(hour)
@@ -505,6 +523,12 @@ func _clear_maps() -> void:
 	_roads.clear()
 	_objects.clear()
 	_segments.clear()
+	_road_cache.clear()
+	_road_lru.clear()
+	_road_triangles = 0
+	_road_hits = 0
+	_hour_sample = -1
+	_strip_vertices.clear()
 	_cottage_lanes.clear()
 	_lengths.clear()
 	_main_road_spurs.clear()
@@ -928,7 +952,7 @@ func _road_point(at: Vector2, pigment: String) -> Vector3:
 		height -= .012
 	elif pigment=="pavement":
 		height -= .006
-	if pigment in ["road", "rail"]:
+	if height < Terrain.SEA + 1.0 and pigment in ["road", "rail"]:
 		var waterline := Atlas.river_margin(at)
 		if pigment == "rail" and absf(at.x) < 145.0:
 			var local_margin := maxf(at.y - LocalRiver.near_bank(at.x), LocalRiver.far_bank(at.x) - at.y)
@@ -1030,6 +1054,12 @@ func _refresh_ordinary_homes(where: Vector2i) -> void:
 func _roads_in(where: Vector2i, tile: Node3D) -> void:
 	if not _segments.has(where):
 		return
+	if _road_cache.has(where):
+		_road_hits += 1
+		_road_lru.erase(where)
+		_road_lru.append(where)
+		_attach_road(tile, _road_cache[where])
+		return
 	var surface := SurfaceTool.new()
 	var markings := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1058,20 +1088,41 @@ func _roads_in(where: Vector2i, tile: Node3D) -> void:
 			var finish := a.lerp(b, 0.63)
 			_road_strip(markings, PackedVector2Array([start + thin, finish + thin, finish - thin, start - thin]), pigment, Color("#dbcb91"), 0.018)
 			stripe_count += 1
+	_strip_vertices.clear()
 	surface.generate_normals()
 	surface.index()
 	var mesh := surface.commit()
-	_add_road_mesh(tile, mesh, _road_finish)
+	var shape := mesh.create_trimesh_shape()
+	shape.backface_collision = true
+	var data := {"base":mesh, "solid":shape, "stripes":null, "size":mesh.surface_get_array_index_len(0)}
 	if stripe_count > 0:
 		markings.generate_normals()
 		markings.index()
-		_add_road_mesh(tile, markings.commit(), _road_finish)
+		data.stripes = markings.commit()
+		data.size += data.stripes.surface_get_array_index_len(0)
+	_attach_road(tile, data)
+	@warning_ignore("integer_division")
+	var size := int(data.size) / 3
+	if size > ROAD_TRIANGLES:
+		return
+	data.size = size
+	while _road_lru.size() >= ROAD_LIMIT or _road_triangles + size > ROAD_TRIANGLES:
+		var first: Vector2i = _road_lru.pop_front()
+		_road_triangles -= int(_road_cache[first].size)
+		_road_cache.erase(first)
+	_road_lru.append(where)
+	_road_cache[where] = data
+	_road_triangles += size
+
+
+func _attach_road(tile: Node3D, data: Dictionary) -> void:
+	_add_road_mesh(tile, data.base, _road_finish)
+	if data.stripes != null:
+		_add_road_mesh(tile, data.stripes, _road_finish)
 	var body := StaticBody3D.new()
 	body.name = "RoadCollision"
 	var collision := CollisionShape3D.new()
-	var shape := mesh.create_trimesh_shape()
-	shape.backface_collision = true
-	collision.shape = shape
+	collision.shape = data.solid
 	body.add_child(collision)
 	tile.add_child(body)
 
@@ -1085,11 +1136,15 @@ func _road_strip(surface: SurfaceTool, outline: PackedVector2Array, pigment: Str
 	elif pigment == "trail":
 		kind = Finishes.GRAVEL
 	surface.set_uv2(Vector2(kind,.0))
+	var points: Dictionary = _strip_vertices.get_or_add(pigment, {})
 	for piece: PackedVector2Array in Terrain.ground_facets(outline):
 		var indices := Geometry2D.triangulate_polygon(piece)
 		for index: int in indices:
 			surface.set_color(color)
-			surface.add_vertex(_road_point(piece[index], pigment) + Vector3.UP * lift)
+			var vertex := piece[index]
+			if not points.has(vertex):
+				points[vertex] = _road_point(vertex, pigment)
+			surface.add_vertex(points[vertex] + Vector3.UP * lift)
 
 
 func _dress_cottage_lanes(where: Vector2i, tile: Node3D) -> void:

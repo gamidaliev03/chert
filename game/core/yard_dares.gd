@@ -33,6 +33,8 @@ func guiding() -> bool:
 func start(key:String) -> bool:
 	if route==null or not route.choose(key):
 		return false
+	if active():
+		game.switch_pin("yard")
 	_memo={}
 	_check=0
 	game._save()

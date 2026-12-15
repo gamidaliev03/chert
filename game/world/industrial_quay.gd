@@ -16,6 +16,7 @@ var _wall := ShaderMaterial.new()
 var _paving := ShaderMaterial.new()
 var _halo := ShaderMaterial.new()
 var _landmarks := Landmarks.new()
+var _bank_paint:ImageTexture
 
 
 func _init() -> void:
@@ -29,6 +30,15 @@ func _init() -> void:
 	_halo.shader = preload("res://world/brod/glow.gdshader")
 
 
+func _ready() -> void:
+	_reflection()
+
+
+func _reflection() -> void:
+	if _bank_paint and is_inside_tree():
+		get_tree().call_group("brod_water","north_houses",_bank_paint)
+
+
 func install(regions) -> void:
 	if get_parent()==null:
 		regions.add_child(self)
@@ -36,7 +46,10 @@ func install(regions) -> void:
 		add_to_group("brod_zarechye")
 	if _paths.is_empty():
 		Avenue.new().build(self,regions,_paths,_paint,_paving,_halo)
-		Fronts.new().build(self,regions,_paths,_paint,_wall)
+		var elevations:=Fronts.new()
+		elevations.build(self,regions,_paths,_paint,_wall)
+		_bank_paint=elevations.shore.result()
+		_reflection()
 		_landmarks.build(self,regions,_paths,_paint,_halo)
 		Boulevard.new().build(self,regions,_paint,_halo)
 	for id:String in Plan.SITES:

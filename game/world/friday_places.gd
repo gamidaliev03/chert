@@ -79,6 +79,7 @@ var _body: StaticBody3D
 var _key_at_home: Node3D
 var _key_at_office: Node3D
 var _club_dance_lamps: Array[OmniLight3D] = []
+var lobby := preload("res://world/brod/club_lobby.gd").new()
 var _club_marker: Label3D
 var _custody_gate: AnimatableBody3D
 
@@ -107,6 +108,7 @@ func _ready() -> void:
 
 func daylight(hour: float) -> void:
 	_detail.set_hour(hour)
+	lobby.paint.set_shader_parameter("night",1.-Finishes.daylight(hour))
 
 
 func weather(wet: float) -> void:
@@ -204,6 +206,7 @@ func _build_exteriors() -> void:
 	frontage.position = door("club") - approach.position
 	var socket := frontage.get_node("InteriorSocket") as Marker3D
 	frontage.set_meta("club_exit_world", socket.global_position)
+	lobby.build(frontage)
 	_sign_post(Vector3(-2.34, 0, 85.6), "ПОЛНОЧЬ", "red_metal")
 	_path(Vector3(-5.76,.0,80.577),Vector2(12.42,2.554))
 

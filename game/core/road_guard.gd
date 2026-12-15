@@ -584,7 +584,7 @@ func _inside() -> void:
 		return
 	var c:=state.active()
 	var crew:Array=game.infamy.claims().keys()
-	var options:={"reason":"traffic","minutes":c.sentence,"witnesses":c.seen,"crew":crew,"hard":false,"easy":false}
+	var options:={"reason":"bus" if c.reason=="bus" else "traffic","minutes":c.sentence,"witnesses":c.seen,"crew":crew,"hard":false,"easy":false}
 	if game.episodes.open("zone",_back,options):
 		return
 	# A save must have an exit even in a build without the detention yard.
@@ -615,7 +615,7 @@ func _back(result:Dictionary) -> void:
 		story.hygiene.body.vital_minute=int(story.absolute_minute)
 		story._step_clock()
 		game.reset_camera=true
-		game.hud.message("Снова в Броде  ·  условно ещё %d ч"%ceili(float(end.probation)/60.))
+		game.hud.message("На свободе  ·  условно ещё %d ч"%ceili(float(end.probation)/60.))
 	game._save()
 
 

@@ -5,7 +5,7 @@ const Wardrobe := preload("res://sim/hero_wardrobe.gd")
 const FittingRoom := preload("res://ui/fitting_room.gd")
 const Goods := preload("res://core/regional_trade.gd")
 const PLACES := {"brod_projects":"Казна Брода", "brod_bus":"Автобусный парк", "brod_cross":"Подстанция", "brod_builders":"Строители", "brod_home":"Ремонт домов",
-	"hero":"Артём", "store":"Универмаг", "food_court":"Раздача в ТЦ",
+	"hero":"Артём", "town_hall":"Казна города", "store":"Универмаг", "food_court":"Раздача в ТЦ",
 	"fairground":"Старая ярмарка", "bank":"Банк", "jobs":"Касса подработок",
 	"delivery":"Разгрузка", "receiving":"Приёмка", "pawnshop":"Ломбард",
 	"fishers_satchel_cash":"Барсетка Орлова", "do_poluchki":"До получки",
@@ -28,6 +28,10 @@ static func display(game: Node, page := 0) -> void:
 	var data: Dictionary = game.dinner.state
 	var contents := PackedStringArray()
 	if game.friday.active:
+		var invitation:Dictionary=data.get("infamy",{}).get("story",{}).get("seats",{}).get("invitation",{})
+		if int(invitation.get("until",0))>game.friday.absolute_minute:
+			var token:String={"tea":"Талон на чай","concert":"Билет на концерт","rematch":"Пропуск на реванш"}.get(invitation.get("kind",""),"Талон")
+			contents.append(token+" · "+str(invitation.get("name","попутчик")))
 		for item: Dictionary in game.friday.week.state.items.values():
 			if item.holder == "hero":
 				contents.append(str(item.name))

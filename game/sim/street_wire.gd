@@ -10,6 +10,14 @@ const CITY_NAMES := {
 	"brod_artel":"Артель", "brod_foundry":"Литейные", "brod_pier":"Причал",
 	"bereg_night":"Ночной Кунис", "bereg":"Кунис", "island_office":"Остров"
 }
+const FELLOW_RIDERS:={
+	"seat":"Мои пирожки доехали целыми!",
+	"tickets":"Твой билет у меня в рамке.",
+	"rescue":"Бабочку-то помнишь? Я её надел!",
+	"duet":"Давай опять в два голоса!",
+	"photo":"Глянь на афишу. Весь салон в сборе!",
+	"souvenir":"Твоя фотография у меня на серванте."
+}
 const HANDS := ["film","suspect","shy","warn","protest","amused"]
 const YARD := ["Девочки! Зуев у нас во дворе!","Уберите бельё. Тёма идёт!","Ключи у консьержки оставь!","Твоё фото висит у лифта.","Иди, иди. Мы с балкона видим.","На доске почёта опять ты. Вверх ногами."]
 const RIVER := ["Сниму-ка, кто лезет на борт…","Не потеряй билет, капитан.","Круг по бухте? Опять за наш счёт?","Без билета даже на стул не садись!","Эй, Зуев, людей на берегу не оставь!","Вёсла прячьте! Адмирал идёт."]
@@ -69,7 +77,9 @@ func probation() -> int:
 
 
 func has_news() -> bool:
-	return public_face() or not state.get("infamy",{}).get("acts",{}).is_empty() or not _story().get("wire",{}).get("items",[]).is_empty()
+	return (public_face() or not state.get("infamy",{}).get("acts",{}).is_empty()
+		or not _story().get("wire",{}).get("items",[]).is_empty()
+		or not _story().get("seats",{}).get("people",{}).is_empty())
 
 
 static func neighbourhood(area: String, at: Vector3) -> String:
@@ -146,6 +156,14 @@ func reaction(id: String, area: String, woman: bool) -> Dictionary:
 		var personal: bool = note.type=="personal"
 		var phrase := str(ECHO.get(kind,"Я помню, что ты натворил." if personal else "Это про тебя у нас говорят!"))
 		return {"line":phrase,"voice":"","action":"protest" if personal else ("suspect" if n%2 else "warn"),"why":note.type,"source":note.from}
+	var trip:Dictionary=_story().get("seats",{}).get("people",{}).get(id,{})
+	var task:=str(trip.get("kind",""))
+	var elapsed:=now-int(trip.get("minute",0))
+	if elapsed>=1 and elapsed<=DAY*3 and not trip.get("attempted",false) and not trip.get("saw",false) and FELLOW_RIDERS.has(task):
+		var line:String=FELLOW_RIDERS[task]
+		if task=="rescue" and woman:
+			line="Бабочка теперь у меня на сумке!"
+		return {"line":line,"voice":"","action":"amused" if n%2 else "nod","why":"minibus","source":id}
 	if not public_face():
 		return {}
 	if not infamous():

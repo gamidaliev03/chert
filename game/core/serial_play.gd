@@ -601,6 +601,7 @@ func _track(enable: bool, attraction := false) -> void:
 	rules.data.quay_pin = attraction
 	rules.data.tracked = enable
 	if enable:
+		game.switch_pin()
 		game.dinner.state.erase("chosen_street")
 		for key in ["refusal_pin", "map_venue", "brod_destination", "night_destination", "person_destination",
 				"garage_pin", "trade_destination"]:

@@ -67,6 +67,16 @@ static func parade(x:float,z:float) -> float:
 	return River.Grades._line(PARADE,x)-.018*(z+65.5)
 
 
+# The bridge stands on a slope. Sampling only the plinth centre leaves
+# the two downhill corners in midair. Bury the entire brick footprint.
+static func pier_bottom(regions,x:float,z:float) -> float:
+	var base:=earth(regions,x,z)-.4
+	for u in [-.47,.0,.47]:
+		for v in [-.59,.0,.59]:
+			base=minf(base,earth(regions,x+u,z+v)-.14)
+	return base
+
+
 static func bridge(regions,x:float,z:float) -> float:
 	var s := -z
 	# Carry the rise past the water on piers, leaving the old path underneath.

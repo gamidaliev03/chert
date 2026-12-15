@@ -129,6 +129,8 @@ func passenger_action() -> void:
 	var rows := [["Дремать до прибытия", _arrive.bind(route)]]
 	if world.friday.has_method("drink_water"):
 		rows.append(["Вода и еда в пути", _buffet.bind(str(trip.from), route)])
+	if trip.kind=="bus" and game.get("cabin")!=null and game.cabin.blocker()=="":
+		rows.append(["В салон · пять попутчиков",game.cabin.scheduled.bind(route)])
 	rows.append(["Остаться у окна", game._close])
 	game._open("regional_passenger", "В ПУТИ", _label(trip.to), line, rows)
 
@@ -260,7 +262,9 @@ func leave() -> bool:
 	return true
 
 func dispose() -> void:
-	_remove_vehicle()
+	# OpenWorld can exit while Main itself is freeing its children.
+	# Never detach a sibling synchronously during that traversal.
+	_remove_vehicle(false)
 	if is_instance_valid(game.player) and is_instance_valid(game.player.visual):
 		game.player.visual.show()
 
@@ -351,9 +355,10 @@ func _make_vehicle(kind: String) -> void:
 		vehicle.add_child(seat)
 	game.add_child(vehicle)
 
-func _remove_vehicle() -> void:
+func _remove_vehicle(detach:=true) -> void:
 	if is_instance_valid(vehicle):
-		if is_instance_valid(vehicle.get_parent()):
+		vehicle.hide()
+		if detach and is_instance_valid(vehicle.get_parent()):
 			vehicle.get_parent().remove_child(vehicle)
 		vehicle.queue_free()
 	vehicle = null

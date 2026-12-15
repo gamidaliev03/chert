@@ -24,7 +24,7 @@ const BRIEF := {
 const FINALS := {
 	"crown":["СУКА","Оставил себе и город, и сиденье. Имя тебе дали те, за чей счёт ты доехал."],
 	"parade":["Главный по креслам","Ключ у тебя. У Оли остались все негативы. Площадь обещает прийти ещё раз."],
-	"mayor":["Дежурный по Броду","С площади разошлись по домам. Мэром работать до понедельника. Сегодня вторник."],
+	"mayor":["Дежурный по Броду","Тебя оставили мэром на испытательный срок. Испытывать будет весь город."],
 	"home":["Без места","Ключ у жителей. На Садовой для тебя разогрели суп. Старые долги от этого не остыли."],
 	"returned":["Город забирает своё","Отдал ключ жителям. Из золотого трона во дворе сделали вазон. Зацвёл."],
 	"recall":["Досрочные выборы","Кресло поехало дальше без тебя. Оля оставила микрофон на площади до следующей встречи."]
@@ -260,6 +260,9 @@ static func _shift(rep: Rep, entry: Dictionary, out: Dictionary, record: Diction
 	var red := 0
 	var counts: Dictionary = stats.get("service",{})
 	var losses: Dictionary = stats.get("denied",{})
+	# Only this shift decides who waits at the public reception. Keep that
+	# separate from the lifetime bests used to cap fees.
+	var latest := {"service":{},"denied":{},"minute":rep.now()}
 	var owners := {"bus":"driver_kostya","cross":"ambulance_chief","home":"valentina"}
 	var texts := {"bus":"На конечной стояли люди, а наш автобус вёз мэра на парад.",
 		"cross":"Вся смена ждала машину. Выдали флажки.",
@@ -267,6 +270,8 @@ static func _shift(rep: Rep, entry: Dictionary, out: Dictionary, record: Diction
 	for service: String in owners:
 		var amount := clampi(int(counts.get(service,0)),0,2)
 		var missing := clampi(int(losses.get(service,0)),0,2-amount)
+		latest.service[service] = amount
+		latest.denied[service] = missing
 		var old := int(services.get(service,0))
 		services[service] = maxi(amount,old)
 		var extra := maxi(0,amount-old)
@@ -283,6 +288,7 @@ static func _shift(rep: Rep, entry: Dictionary, out: Dictionary, record: Diction
 				owners[service],texts[service],entry.place,["olya","smetanin"])
 	if red>=4 and not record.get("share",false):
 		_mayors_share(rep,entry,record,true)
+	record.last_duty = latest
 	record.parade = maxi(int(record.get("parade",0)),red)
 	record.term = int(record.get("term",0))+1
 	record.official = true

@@ -606,28 +606,7 @@ func _platform(at: Vector3, name: String) -> void:
 
 
 func _plaza(at: Vector3, name: String) -> void:
-	_stamp("trunk", "plaza_paving", at + Vector3.UP * 0.044, Vector3(25.2, 0.096, 25.2), 0.0)
-	_stamp("trunk", "lime", at + Vector3.UP * 0.25, Vector3(4.89, 0.32, 4.88), 0.0)
-	var basin := CollisionShape3D.new()
-	var basin_shape := CylinderShape3D.new()
-	basin_shape.radius = 2.44
-	basin_shape.height = 0.48
-	basin.shape = basin_shape
-	basin.position = at + Vector3.UP * 0.24
-	_body.add_child(basin)
-	_stamp("trunk", "blue", at + Vector3.UP * 0.445, Vector3(4.37, 0.124, 4.36), 0.0)
-	_stamp("trunk", "lime", at + Vector3.UP * 0.66, Vector3(0.92, 0.64, 0.92), 0.0)
-	_stamp("trunk", "lime", at + Vector3.UP * 1.13, Vector3(1.42, 0.32, 1.42), 0.0)
-	_stamp("trunk", "blue", at + Vector3.UP * 1.309, Vector3(1.15, 0.060, 1.15), 0.0)
-	for place in range(8):
-		var rad := place * TAU / 8.0 + 0.18
-		var side := Vector3(cos(rad), 0, sin(rad))
-		var planter := at + side * 10.93
-		_stamp("trunk", "lime", planter + Vector3.UP * 0.23, Vector3(2.27, 0.46, 2.27), rad)
-		_stamp("trunk", "forest", planter + Vector3.UP * 0.48, Vector3(1.97, 0.109, 1.98), rad)
-		_tree(planter + Vector3.UP * 0.48, 0.73, false)
-		_bench(at + side * 7.91)
-	_post(at + Vector3(12.4, 0, 2.91), name)
+	preload("res://world/brod/rotunda.gd").new().build(_current, _body, at, name)
 
 
 func _bridge(at: Vector3, info: Dictionary) -> void:

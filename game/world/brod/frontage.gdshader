@@ -58,6 +58,10 @@ void fragment() {
 		} else if (id==45.) {
 			float grit=lumin(detail_tex(surfaces,vec2(.0),world_xz*.537));
 			ink=vec3(.962+clamp((grit-.36)*1.23,-.31,.40));
+		} else if (id==46.) {
+			// Dark velvet. Preserve its painted colour without the picnic weave.
+			float nap=lumin(detail_tex(surfaces,vec2(0.,1.),wall_uv*vec2(.84,.23)));
+			ink=vec3(.93+clamp((nap-.83)*.57,-.19,.13));
 		} else if (id==39.) {
 			vec2 thread=fract(wall_uv*8.);
 			ink=vec3(1.);
@@ -115,6 +119,9 @@ void fragment() {
 			EMISSION=COLOR.rgb*(night*1.5 + .31);
 		} else if (id==44.) {
 			EMISSION=COLOR.rgb*.17;
+		} else if (id==46.) {
+			EMISSION=COLOR.rgb*(.05+.34*grazing);
+			ROUGHNESS=.79;
 		} else if (id==41.) {
 			ROUGHNESS=.31;
 			SPECULAR=.40;

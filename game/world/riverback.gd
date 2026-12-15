@@ -19,6 +19,7 @@ var _landing := LANDING.new()
 
 
 func _ready() -> void:
+	add_to_group("brod_water")
 	_water_mat.shader = WATER
 	_hills.shader = LAND
 	_hills.set_shader_parameter("surfaces",SURFACES)
@@ -30,6 +31,14 @@ func _ready() -> void:
 	_riverside.build(self,near_bank,near_height)
 	add_child(_landing)
 	_landing.configure(near_bank, far_bank, near_height, far_surface_height)
+
+
+func north_houses(strips:Texture2D)->void:
+	_water_mat.set_shader_parameter("houses",strips)
+
+
+func air(cloud:float,fog:float,rain:float)->void:
+	_water_mat.set_shader_parameter("air_mass",Vector3(cloud,fog,rain))
 
 
 func set_dusk(darkness: float) -> void:

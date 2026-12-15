@@ -207,6 +207,7 @@ func update(delta: float) -> void:
 	crew.update(delta)
 	venues.advance()
 	serial.update(delta)
+	game.council.update(delta)
 	tick += delta
 	if tick < 0.15:
 		return
@@ -236,6 +237,9 @@ func in_transit() -> bool:
 
 
 func travel_goal(stop_id: String) -> String:
+	var hop: String = game.council.travel_goal(stop_id)
+	if not hop.is_empty():
+		return hop
 	return serial.travel_goal(stop_id) if serial != null else ""
 
 
@@ -252,6 +256,9 @@ func spot() -> String:
 		return "fishing"
 	if not friday.room.is_empty() or game.driving:
 		return ""
+	var appointment: String = game.council.spot()
+	if not appointment.is_empty():
+		return appointment
 	var episode := serial.spot(game.player.position)
 	if not episode.is_empty():
 		return episode
@@ -336,6 +343,8 @@ func point(id: String) -> Vector3:
 
 
 func prompt(id: String) -> String:
+	if id.begins_with("council/"):
+		return game.council.prompt(id)
 	if id.begins_with(SerialPlay.PREFIX):
 		return serial.prompt(id)
 	if id.begins_with(Lavatory.PREFIX):
@@ -480,6 +489,9 @@ func marker() -> Dictionary:
 		var address := regions.home(str(destination.home))
 		if address.is_finite():
 			return {"name": str(destination.name), "at": address}
+	var meeting: Dictionary = game.council.marker()
+	if not meeting.is_empty():
+		return meeting
 	var episode := serial.marker()
 	if not episode.is_empty():
 		return episode
@@ -499,6 +511,10 @@ func marker() -> Dictionary:
 
 func objective() -> String:
 	var task: Dictionary = state.task
+	if task.is_empty():
+		var meeting: String = game.council.objective()
+		if not meeting.is_empty():
+			return meeting
 	var episode := serial.objective()
 	if not episode.is_empty() and (task.is_empty() or task.kind == "favor" and serial.rules.data.phase == "deliver"):
 		return episode
@@ -528,12 +544,15 @@ func track_creditor_home(person: String) -> void:
 	var resident: Dictionary = friday.population.people.get(person, {})
 	if resident.is_empty() or not regions.home(str(resident.home_id)).is_finite():
 		return
+	game.switch_pin()
 	state.person_destination = {"home": resident.home_id, "name": resident.name}
 	game._close()
 	game._save()
 
 
 func interact(id: String) -> bool:
+	if id.begins_with("council/"):
+		return game.council.interact(id)
 	if id.begins_with(SerialPlay.PREFIX):
 		return serial.interact(id)
 	if id.begins_with(Lavatory.PREFIX):
@@ -1147,6 +1166,7 @@ func _track_brod_destination(id: String) -> void:
 	if BROD_MAP.has(id):
 		state.erase("night_destination")
 		state.erase("map_venue")
+		game.switch_pin()
 		state.brod_destination = id
 		game._close()
 		game._save()
@@ -1174,6 +1194,7 @@ func kunis_directory(page := 0) -> void:
 func _track_night(id: String) -> void:
 	state.erase("brod_destination")
 	state.erase("map_venue")
+	game.switch_pin()
 	state.night_destination = id
 	game._close()
 	game._save()
@@ -1255,6 +1276,7 @@ func recreation_card(id: String, page: int) -> void:
 
 
 func _pin_venue(id: String) -> void:
+	game.switch_pin()
 	state.map_venue = id
 	game._close()
 	game._save()
@@ -1330,4 +1352,5 @@ func _notice_card(id: String, page: int) -> void:
 func _select_errand(id: String) -> void:
 	state.erase("map_venue")
 	if errands.track(id):
+		game.switch_pin()
 		game._close()

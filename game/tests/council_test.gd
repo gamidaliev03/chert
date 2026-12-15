@@ -243,6 +243,7 @@ func _last_page() -> void:
 		_check(earned.won and earned.cash==expected,"Redirects stop at the last blank claim "+str(size))
 		_check(rep.liability()-liability==expected,"Every private transfer has a real debt "+str(size))
 		_check(rep.book.story.council.redirects.size()==3,"Three independent limits "+str(size))
+		_check(rep.book.story.council.last_duty.denied=={"bus":2,"cross":2,"home":2},"Three waiting services "+str(size))
 		_check(Rep.valid(rep.book),"Book stays loadable "+str(size))
 		var reserve := rep.ledger.balance(Journal.ACCOUNT)
 		if size==0:
@@ -254,6 +255,12 @@ func _last_page() -> void:
 			_check(repeat.won and repeat.cash==0,"No second fee after reload "+str(size))
 			_check(rep.ledger.balance("hero")==cash+expected and rep.ledger.balance(Journal.ACCOUNT)==reserve,
 				"Old or full books cannot drain the fund "+str(size))
+		var road := Journal.plan(rep,{"key":"shift"})
+		Journal.apply(rep,road,exercise(road,false))
+		var update: Dictionary = rep.book.story.council.last_duty
+		_check(update.service=={"bus":2,"cross":2,"home":2} and update.denied=={"bus":0,"cross":0,"home":0},
+			"A later public shift changes reception "+str(size))
+		_check(rep.book.story.council.parade==6,"A clean shift preserves the earlier parade record "+str(size))
 
 
 func _witnesses() -> void:
