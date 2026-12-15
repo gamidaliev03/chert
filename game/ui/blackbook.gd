@@ -8,6 +8,7 @@ const SKETCHES:=[
 	preload("res://art/brod/sprint.png"),preload("res://art/brod/drive.png"),
 	preload("res://art/brod/trolley.png"),preload("res://art/brod/skim.png")
 ]
+const YARD_ART:=[SKETCHES[2],SKETCHES[1],preload("res://art/brod/wheels.png"),preload("res://art/brod/landing.png")]
 const BASE:=Vector2(1240.,704.)
 const BOARD:=Color("#0e252e")
 const SOFT:=Color("#14363f")
@@ -18,7 +19,8 @@ const SKY:=Color("#78d5ff")
 const ACID:=Color("#6eebba")
 const GOLD:=Color("#ffcb45")
 const RED:=Color("#ff7359")
-const TABS:=["Навыки","Счета","Знакомые"]
+const Day:=preload("res://sim/yard_day.gd")
+const TABS:=["Навыки","Счета","Знакомые","Двор"]
 const TITLES:=["Делать ноги","Дать газу","Не растрясти","Свои люди"]
 const TAGS:=["Разгон","Рывок","Хватка","Чаевые"]
 const HINTS:=["Скорость бега","Восстановление рывка","Отдача на кочках","К зарплате и призам"]
@@ -120,7 +122,7 @@ func _short(id:String) -> String:
 
 
 func _select_page(n:int) -> void:
-	tab=posmod(n,3)
+	tab=posmod(n,TABS.size())
 	selected=0
 	view=0
 	message=""
@@ -154,7 +156,7 @@ func _refresh() -> void:
 
 
 func _count() -> int:
-	return [4,notes.size(),people.size()][tab]
+	return [4,notes.size(),people.size(),Day.KINDS.size()][tab]
 
 
 func _select(n:int) -> void:
@@ -212,6 +214,15 @@ func _run() -> void:
 			confirm=row.id
 			message=""
 			game.sound.cue("choose",-17.)
+	elif tab==3:
+		var key:String=Day.KINDS[selected]
+		if game.dares.route.done(key):
+			message="Снова после полуночи"
+			queue_redraw()
+			return
+		leave()
+		game.dares.start(key)
+		return
 	elif tab==2:
 		var friend:Dictionary=people[selected]
 		var id:=str(friend.opinion.contract)
@@ -285,7 +296,7 @@ func _trigger(key:String) -> void:
 				queue_redraw()
 			else:
 				leave()
-		"prev","next","p0","p1","p2":
+		"prev","next","p0","p1","p2","p3":
 			_select_page((tab+(1 if key=="next" else -1)) if not key.begins_with("p") or key=="prev" else int(key[1]))
 			game.sound.cue("choose",-17.)
 		"use":_run()
@@ -368,8 +379,8 @@ func _draw() -> void:
 	_label(78,75,str(rep.standing()).replace("-","−"),26,DEEP,56,.5)
 	_label(130,52,"АРТЁМ  ЗУЕВ",15,ACID)
 	_label(129,85,Fate.TITLES[rep.tier()],27,CREAM,262)
-	for i in 3:
-		_button("p"+str(i),Rect2(419+i*160,36,151,55),TABS[i],ACID if i==tab else SOFT,DEEP if i==tab else CREAM,21)
+	for i in TABS.size():
+		_button("p"+str(i),Rect2(379+i*130,36,121,55),TABS[i],ACID if i==tab else SOFT,DEEP if i==tab else CREAM,19)
 	_label(1105,54,"НА РУКАХ И НА КАРТЕ",13,LOW,208,1.)
 	_label(1105,83,_money(rep.ledger.balance("hero")),26,GOLD,208,1.)
 	_button("exit",Rect2(1131,35,62,57),"×",DEEP,CREAM,31)
@@ -378,6 +389,7 @@ func _draw() -> void:
 		0:_skills()
 		1:_bills()
 		2:_contacts()
+		3:_yard()
 	if message!="":
 		_label(53,650,message,21,ACID,528)
 	else:
@@ -546,3 +558,59 @@ func _contacts() -> void:
 	_rows(691,492,tip,465,19,3)
 	_action("Перейти к долгу" if not str(opinion.contract).is_empty() else "Открытых счетов нет",not str(opinion.contract).is_empty())
 
+
+func _yard() -> void:
+	var tasks:Day=game.dares.route
+	var run:=tasks.running()
+	var wire=game.friday.street_people.wire
+	var marks:Dictionary=tasks.logbook.marks
+	var current:String=Day.KINDS[selected]
+	var info:Array=Day.DEF[current]
+	var chosen:Dictionary=tasks.logbook.jobs.get(current,{})
+	var history:Dictionary=marks.get(current,{})
+	var last:Dictionary=history.get("last",{})
+	var done:=tasks.done(current)
+	var active:bool=run.get("key","")==current
+	_label(48,154,"ДЕЛА ДВОРА",20,ACID)
+	var warning:="В клубы не пускают" if wire.infamous() else ("Лицо на виду" if wire.public_face() else "Всё по знакомству")
+	if wire.probation()>0:
+		warning="Под условкой   ·   %d ч"%ceili(wire.probation()/60.)
+	_label(611,154,warning,18,RED if wire.infamous() else GOLD,380,1.)
+	_label(663,154,"ВЕСТИ С УЛИЦЫ",18,LOW)
+	_label(1187,154,"Всего историй   %d"%int(tasks.logbook.count),18,CREAM,294,1.)
+	for i in Day.KINDS.size():
+		var k:String=Day.KINDS[i]
+		var row:Array=Day.DEF[k]
+		var y:=180.+104.*i
+		var r:=Rect2(47,y,569,94)
+		var tint:=ACID if tasks.done(k) else (GOLD if k==run.get("key","") else CREAM)
+		_frame(r,SOFT if selected==i else DEEP,15,GOLD if selected==i else Color.TRANSPARENT,3)
+		_photo(YARD_ART[i],Rect2(56,y+8,105,78),Vector2(.5,.48))
+		_label(177,y+39.,row[0],23,CREAM,365.)
+		var note:="До завтра" if tasks.done(k) else "На карте" if k==run.get("key","") else "Пауза" if tasks.logbook.jobs.has(k) else str(row[1])
+		_label(177,y+70.,note,18,tint,275)
+		_label(591,y+70.,"✓" if tasks.done(k) else "№ %d"%(i+1),18,tint,85,1.)
+		slots["i"+str(i)]=r
+	_frame(Rect2(661,180,530,403),DEEP,20)
+	_label(687,226,info[0],31,CREAM,476)
+	_label(688,263,info[3],19,GOLD,477)
+	_rows(688,302,str(info[2]),468,20,3)
+	_frame(Rect2(682,385,489,72),SOFT,12)
+	var detail:="За помощь   +%d ₽     •     Претензия   %d ₽"%[info[5],info[6]]
+	if active:
+		detail=game.dares.hint()
+	elif done:
+		detail="Снова после полуночи. Можно продолжить другие дела."
+	elif not chosen.is_empty():
+		detail="Остановился на шаге %d. Начинать сначала не придётся."%(int(chosen.phase)+1)
+	_rows(698,414,detail,453,19,2)
+	if last.is_empty() and not tasks.logbook.items.is_empty():
+		last=tasks.logbook.items.back()
+	if last.is_empty():
+		_label(690,494,"ДОМОВОЙ ЧАТ",16,ACID)
+		_rows(690,529,"Здесь соседи делятся новостями. Чужой счёт тоже запомнят.",466,18,2)
+	else:
+		var speaker:="Соседи" if not last.bad else (str(last.get("by","")) if not str(last.get("by","")).is_empty() else _short(last.owner))
+		_label(689,494,speaker+"   ·   %02d:%02d"%[posmod(floori(float(last.when)/60.),24),posmod(int(last.when),60)],17,RED if last.bad else ACID,460)
+		_rows(690,528,str(last.caption),461,18,2)
+	_action("До завтра" if done else ("Снять метку" if active else "Продолжить" if not chosen.is_empty() else "Отметить на карте"),not done)

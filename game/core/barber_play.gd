@@ -222,7 +222,7 @@ func _cut(id: String, revision: int) -> void:
 		Station.SITE,
 		int(trade.story.absolute_minute),
 		[clerk],
-		{"cut": id, "receipt": trade.story.campaign.ledger.state.transfers.size()}
+		{"cut": id, "receipt": trade.story.campaign.ledger.receipt()}
 	)
 	trade.story.absolute_minute += float(item.minutes)
 	trade.story.advance(0.)

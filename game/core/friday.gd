@@ -66,6 +66,7 @@ func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 		conflict = null
 	active = new_campaign
 	game.infamy=preload("res://sim/infamy.gd").new(game.dinner.state) if active else null
+	game.dares.setup(game.infamy)
 	if is_instance_valid(region):
 		region.rotor.retire()
 		region.freight.park()
@@ -463,6 +464,8 @@ func prompt(id: String) -> String:
 		return conflict.prompt()
 	if id.begins_with(StreetLife.PREFIX) and street_people != null:
 		return street_people.prompt(id)
+	if id=="door_club" and _closed_club():
+		return region.venues.prompt("leisure_brod_polnoch")
 	if id.begins_with("door_"):
 		return "E   ·   Войти"
 	if id == "early_prop_counter":
@@ -480,6 +483,11 @@ func prompt(id: String) -> String:
 	}.get(id, "")
 
 
+func _closed_club() -> bool:
+	return (region!=null and campaign.progress.intro!="active" and region.venues!=null
+		and region.venues.barred("leisure_brod_polnoch"))
+
+
 func interact(id: String) -> bool:
 	if id.begins_with(StreetLife.PREFIX) and street_people != null:
 		return street_people.talk(id)
@@ -488,6 +496,8 @@ func interact(id: String) -> bool:
 	if Hospital.PROMPTS.has(id) and room == "hospital":
 		hospital.interact(id)
 		return true
+	if id=="door_club" and _closed_club():
+		return region.venues.panel("leisure_brod_polnoch")
 	if id.begins_with("door_"):
 		_change_room(id.trim_prefix("door_"), true)
 		return true

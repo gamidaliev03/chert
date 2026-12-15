@@ -164,9 +164,10 @@ func _collect_contacts() -> void:
 		aid=.0
 		_hold=.0
 		_warden=.0
-		game.fx.impact(where+Vector3.UP*.43,.64)
-		game._rumble(.275,.179)
-		game.sound.cue("bonk",-16.)
+		var jolt:=smoothstep(1.6,11.,float(hit.speed))
+		game.fx.impact(where+Vector3.UP*.64,.48+1.47*jolt,false,hit.velocity)
+		game._rumble(.16+.24*jolt,.09+.11*jolt)
+		game.sound.cue("bonk",-20.+7.*jolt)
 		alert=.43
 		game.sound.dialogue("file_repeat" if int(state.active().strikes)>1 else "file_brake",hit.person,"alarm")
 		if float(hit.speed)>=5.5:
@@ -569,7 +570,7 @@ func _judgment(dt:float) -> void:
 		var fine:=int(c.fine)
 		state.close("Штраф")
 		_dismiss()
-		game.hud.message("Штраф  %d ₽"%fine)
+		game.hud.message("Штраф  %d ₽"%fine+("  ·  сутки условно" if c.has("probation") else ""))
 		game._save()
 	else:
 		if not state.custody():
@@ -614,7 +615,7 @@ func _back(result:Dictionary) -> void:
 		story.hygiene.body.vital_minute=int(story.absolute_minute)
 		story._step_clock()
 		game.reset_camera=true
-		game.hud.message("Снова в Броде  ·  судимостей %d"%int(state.data.record))
+		game.hud.message("Снова в Броде  ·  условно ещё %d ч"%ceili(float(end.probation)/60.))
 	game._save()
 
 

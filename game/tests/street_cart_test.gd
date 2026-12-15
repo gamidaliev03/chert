@@ -33,8 +33,11 @@ func _run() -> void:
 	var ride=game.scooter
 	_check(ride.basket and ride.active,"V unfolds")
 	if ride.basket:
+		_check(game.dares.start("pass"),"Dare selected")
 		await _check_goods(ride)
+		_check(int(game.dares.route.running().get("phase",0))==1,"Pass is only counted after a return")
 		await _check_hit(ride)
+		_check(not game.dares.active() and game.dares.route.done("pass"),"The same contract ends during a real collision")
 		_button("stage_bar")
 		_check(not ride.active and game.player.visual.visible,"V folds")
 		await physics_frame

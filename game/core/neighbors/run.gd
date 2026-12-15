@@ -64,6 +64,7 @@ var opened_rooms := {}
 var events: Array[Dictionary] = []
 var hold := .0
 var knock_num := 0
+var callers := {}
 var passed := 0
 var saved := 0
 var points := 0
@@ -564,6 +565,8 @@ func _tap_door() -> void:
 	if _stage==0:
 		_stage = 1
 		knock_num += 1
+		if not face.get("away",false) and not arriving:
+			callers.get_or_add(str(face.id),str(face.name))
 		if _thunder:
 			disturbance += 1
 		asked[flat] = 1
@@ -967,7 +970,7 @@ func result() -> Dictionary:
 		"address":place.address,"outcome":"won" if won else ("lost" if caught else "left"),
 		"won":won,"seconds":elapsed,"minutes":shared_minutes,"score":points,
 		"stars":mini(3,passed+int(brought and not caught)),"floors":floors,
-		"knocks":knock_num,"completed":passed,"favors":favors.duplicate(true),"loot":loot,"caught":caught,"tv_event":tv_event,
+		"knocks":knock_num,"callers":callers.duplicate(),"completed":passed,"favors":favors.duplicate(true),"loot":loot,"caught":caught,"tv_event":tv_event,
 		"noise":snappedf(peak_noise,.01),"disturbance":disturbance}
 	out.merge(home.result(tv_event,favors))
 	_final = out.duplicate(true)

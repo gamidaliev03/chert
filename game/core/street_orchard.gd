@@ -194,6 +194,7 @@ func _restore(i:int,person:String) -> void:
 	if is_instance_valid(game.friday.street_people):
 		var known:int=game.friday.street_people.fruit_received(person)
 		friends+=int(known==2)
+		game.dares.contact("catch",person,game.player.position)
 		game.scooter._tag("Запомнил тебя!" if known==2 else "Поймал!    +1",1.4)
 
 

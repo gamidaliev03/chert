@@ -5,6 +5,7 @@ extends RefCounted
 ## event. Legacy Friday, restaurant, boat and council saves contribute too.
 const Ledger:=preload("res://sim/ledger.gd")
 const PATH:="infamy"
+const LIMIT:=384
 const SKILLS:=["legs","wheels","basket","favors"]
 const COST:=[4,8,14]
 const STEPS:=[0,5,15,30,48,72,100,160]
@@ -56,7 +57,7 @@ static func valid(data:Variant) -> bool:
 	if not _int(data.get("currency",0),10000000):
 		return false
 	var acts:Dictionary=data.get("acts",{})
-	if acts.size()>384:
+	if acts.size()>LIMIT:
 		return false
 	for key:Variant in acts:
 		if not key is String or key.length()>160:
@@ -93,7 +94,7 @@ func _negative() -> int:
 	var chapter:Dictionary=state.get("campaign",{})
 	var serial:Dictionary=state.get("serial",{})
 	var flags:Dictionary=serial.get("flags",{})
-	var r:int=0
+	var r:int=clampi(int(book.story.get("wire",{}).get("repeats",0)),0,10000)
 	var involved:={}
 	for src:Dictionary in [chapter.get("distrust",{}),state.get("personal_distrust",{})]:
 		for person:String in src:
@@ -153,14 +154,16 @@ func car(id:String) -> Dictionary:
 
 
 func act(key:String,kind:String,owner_id:String,caption:String,seen:Array=[],amount:int=0,place:="yard",district:="brod") -> bool:
-	if has(key) or not MARKS.has(kind) or key.is_empty() or owner_id.is_empty():
+	if has(key) or not MARKS.has(kind) or key.is_empty() or key.length()>160 or owner_id.is_empty() or book.acts.size()>=LIMIT:
+		return false
+	if now()>1900000000:
 		return false
 	var bill:=""
 	if amount>0:
 		bill=ledger.issue(owner_id,"hero","tab",clampi(amount,1,15000),now(),{"site":owner_id})
 	var witnesses:Array=[]
 	for observer:String in seen:
-		if observer!=owner_id and observer!="hero" and not witnesses.has(observer):
+		if not observer.is_empty() and observer.length()<=120 and observer!=owner_id and observer!="hero" and not witnesses.has(observer):
 			witnesses.append(observer)
 	var row:={"kind":kind,"owner":owner_id,"caption":caption,"bill":bill,"seen":witnesses,"when":now(),"back":false,"district":district,"place":place}
 	book.acts[key]=row
@@ -370,6 +373,8 @@ func crash(id:String,driver:String,old:int,wear:int,seen:Array=[]) -> int:
 	var message:="Разбил машину. Счёт от мастера на %d ₽."%int(active.original)
 	var event:="scratch/"+id
 	if not act(event,"wreck",driver,message,seen,0,"garage"):
+		if not book.acts.has(event):
+			return amount
 		book.acts[event].caption=message
 		book.acts[event].back=false
 	book.acts[event].bill=bill

@@ -3,6 +3,7 @@ extends RefCounted
 const Credit:=preload("res://sim/credit.gd")
 var credit:Credit
 const MINUTE_PER_DAY := 1440
+const STATEMENT := 384
 const RESTAURANT := "do_poluchki"
 const CREDIT := {
 	"repair": {"minimum": 1, "maximum": 190000, "term": 115, "fee": 0},
@@ -42,6 +43,35 @@ func balance(who: String) -> int:
 			return int(state.restaurant_cash)
 	return int(state.wallets.get(who, 0))
 
+func receipt() -> int:
+	return int(state.transfers.back().get("id",state.transfers.size())) if not state.transfers.is_empty() else 0
+
+
+func _archive() -> void:
+	# Fold old statements, never outstanding loans. Receipt numbers must
+	# remain unique even when the player keeps spending after the finale.
+	if state.transfers.size()<=STATEMENT:
+		return
+	var sums:Dictionary=state.get_or_add("statement_archive",{"count":0,"income":0,"spent":0,"rita":0})
+	var n:int=state.transfers.size()-STATEMENT
+	for i in n:
+		var row:Dictionary=state.transfers[i]
+		sums.count=int(sums.count)+1
+		var rubles:=int(row.amount)
+		if row.from=="hero":
+			sums.spent=int(sums.spent)+rubles
+		elif row.to=="hero":
+			sums.income=int(sums.income)+rubles
+		if row.to=="rita":
+			sums.rita=int(sums.rita)+rubles
+		elif row.from=="rita":
+			sums.rita=int(sums.rita)-rubles
+	if n==1:
+		state.transfers.pop_front()
+	else:
+		state.transfers=state.transfers.slice(n)
+
+
 func transfer(from: String, to: String, amount: int, purpose: String, to_card: bool = false) -> bool:
 	if from.is_empty() or to.is_empty() or from == to or amount <= 0 or balance(from) < amount:
 		return false
@@ -54,10 +84,11 @@ func transfer(from: String, to: String, amount: int, purpose: String, to_card: b
 		_credit(from, -amount, false)
 	_credit(to, amount, to_card)
 	state.transfers.append({
-		"id": state.transfers.size() + 1, "day": int(state.get("day", 1)),
+		"id": receipt() + 1, "day": int(state.get("day", 1)),
 		"minute": int(state.get("minute", 0)), "from": from, "to": to,
 		"amount": amount, "purpose": purpose, "cash_used": cash_used, "to_card": to_card,
 	})
+	_archive()
 	return true
 
 # Keep prizes and tips separate. A replay can only pay the improvement in

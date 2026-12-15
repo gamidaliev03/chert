@@ -43,6 +43,12 @@ var _valid := false
 var distance_squared := .0
 var grade := .0
 var _shadow: MultiMeshInstance3D
+# Deliberately monotonic, including across jumps. Street sounds and dust are
+# consumed by a render frame which can follow several movement steps.
+var strikes := 0
+var contact_at := Vector3.INF
+var contact_normal := Vector3.UP
+var contact_side := 0
 
 
 func track(actor: Node3D, speed: float, dt: float) -> Vector3:
@@ -91,6 +97,7 @@ func reset() -> void:
 	if _shadow:
 		_shadow.visible = false
 	_settle = .5
+	contact_at = Vector3.INF
 	_move_angle = .0
 	_rest_heading = Vector3.INF
 	grade = .0
@@ -144,6 +151,7 @@ func apply(actor, speed: float, travel: Vector3, dt: float, seated: bool) -> voi
 		if not foot.at.is_finite():
 			foot.facing = facing
 		var phase := fposmod(stride.phase + .5 * i, 1.)
+		var landed := walking and phase < foot.phase and foot.phase < 1. and phase <= stride.contact
 		if walking:
 			var step := stride.step[i]
 			var goal := centre + _heading * step.x * height
@@ -154,6 +162,11 @@ func apply(actor, speed: float, travel: Vector3, dt: float, seated: bool) -> voi
 			var rear := -.35 if seated else .023 * side
 			settle(foot, centre - _rest_heading * frame.basis.z.length() * rear, facing, dt)
 		var normal := measure(actor, foot, frame.origin.y, dt)
+		if landed and foot.lift < .045:
+			strikes += 1
+			contact_side = i
+			contact_normal = normal
+			contact_at = foot.at
 		# A scaled rig requires the transpose for normals. Align the actual
 		# sole plane, including its outer edge on a cross slope.
 		var ground := frame.basis.transposed() * normal

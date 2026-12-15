@@ -38,6 +38,7 @@ var _venues := {}
 var _active := {}
 var _locker_weighted := false
 var _opened := {}
+var _banned := false
 var _status_text := {}
 var _palette := {}
 var _batch: Kit
@@ -193,6 +194,45 @@ func update_sign(id: String, text: String) -> bool:
 	return true
 
 
+func rope(id: String, locked: bool) -> void:
+	if id!=EXISTING_CLUB_ID:
+		return
+	if _banned==locked and (not locked or _active.get(id,{}).has("rope")):
+		return
+	_banned=locked
+	if not is_nearby(id):
+		return
+	var front: Dictionary = _active[id]
+	if not front.has("rope") and locked:
+		var barrier:=StaticBody3D.new()
+		barrier.name="БархатнаяЛента"
+		front.scene.add_child(barrier)
+		barrier.position=Vector3(0,0,-.485)
+		var tape:=Kit.new()
+		var brass:=Color("#eeae45")
+		for side in [-1.,1.]:
+			var foot:=Vector3(.973*side,.0,0.)
+			tape.rod(foot,foot+Vector3.UP*.068,.177,brass,Kit.METAL,16,.104)
+			tape.rod(foot+Vector3.UP*.043,foot+Vector3.UP*1.071,.035,brass,Kit.METAL,10)
+			tape.rod(foot+Vector3.UP*.837,foot+Vector3.UP*.983,.058,Color("#503350"),Kit.METAL,10)
+			tape.oval(foot+Vector3.UP*1.069,Vector3(.081,.09,.081),brass,Kit.METAL,12)
+		var a:=Vector3(-.973,.942,0)
+		for i in range(1,17):
+			var x:=i/8.-1.
+			var b:=Vector3(.973*x,.733+.209*x*x,0.)
+			tape.rod(a,b,.043,Color("#d73950"),Kit.CLOTH,10)
+			a=b
+		tape.box(Vector3(.0,.658,.024),Vector3(.58,.25,.065),Kit.METAL,brass)
+		tape.box(Vector3(.0,.658,.067),Vector3(.548,.217,.036),Kit.SOLID,Color("#99273b"))
+		tape.box(Vector3(.0,.658,.087),Vector3(.427,.074,.012),Kit.SOLID,Color("#fff2d2"))
+		tape.finish(barrier,_paint)
+		_collider(barrier,Vector3(.0,1.48,0),Vector3(2.58,2.96,.148))
+		front.rope=barrier
+	if front.has("rope"):
+		front.rope.visible=locked
+		front.rope.collision_layer=1 if locked else 0
+
+
 func set_open(id: String, opened: bool) -> bool:
 	if not _venues.has(id):
 		return false
@@ -269,8 +309,11 @@ func _spawn_front(data: Dictionary) -> void:
 		overlay.name = "PolnochVenueStatus"
 		overlay.position = data.point
 		add_child(overlay)
-		var existing_status := _make_status(overlay, Vector3(1.40, 1.37, 0.117), _status_text.get(data.id, ""))
+		for x in [1.71,3.22]:
+			_single(overlay,"shadow",Vector3(x,.973,-.555),Vector3(.07,.26,.193))
+		var existing_status := _make_status(overlay, Vector3(2.466, .973, -.428), _status_text.get(data.id, ""))
 		_active[data.id] = {"scene": overlay, "status": existing_status}
+		rope(data.id,_banned)
 		return
 	var group := Node3D.new()
 	group.name = "Venue_" + str(data.id).validate_node_name()
@@ -479,12 +522,13 @@ func _make_status(group: Node3D, at: Vector3, text: String) -> Label3D:
 	plaque.name = "PriceBoard"
 	plaque.position = at
 	group.add_child(plaque)
-	_single(plaque, "shadow", Vector3.ZERO, Vector3(2.22, 0.31, 0.068))
+	_single(plaque, "shadow", Vector3.ZERO, Vector3(2.08, .461, .068))
 	var label := Label3D.new()
 	label.position.z = 0.039
 	label.visibility_range_end = 23.
 	label.double_sided = false
 	label.font_size = 36
+	label.font=preload("res://ui/fonts/GolosText.ttf")
 	label.modulate = Color("#f3dfbd")
 	label.outline_size = 0
 	plaque.add_child(label)
@@ -497,7 +541,7 @@ func _write_status(label: Label3D, text: String) -> void:
 	for line in text.split("\n"):
 		width = maxi(width, line.length())
 	label.text = text
-	label.pixel_size = minf(0.0063, 2.12 / (21.2 * width))
+	label.pixel_size = minf(.00453, 1.91 / (22.4 * width))
 	(label.get_parent() as Node3D).visible = not text.is_empty()
 
 

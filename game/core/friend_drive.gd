@@ -240,7 +240,11 @@ func _commit() -> void:
 		game.player.pitch=-.195
 		game.player.show()
 		game.safe_feet=outside
+		var holder:Array=Cars.DRIVERS[current]
+		var before:bool=game.infamy.car(current).missing
 		_parked()
+		if before:
+			game.dares.contact("park",holder[0],seat.position,[],{"home":seat.position.distance_to(holder[3])<4.08,"car":current})
 		_shutdown()
 		current=""
 	else:
@@ -286,8 +290,11 @@ func _away() -> void:
 	var line_1:="Угнал «%s» у своих. Владелец — %s."%[list[2],list[1]]
 	if game.infamy.act(story_key,"ride",list[0],line_1,seen,0,"market" if current in ["delivery","taxi"] else "garage"):
 		game.fx.celebrate(seat.position+Vector3.UP,false)
-	else:
-		game.infamy.book.acts[story_key].back=false
+	elif game.infamy.has(story_key):
+		var broken: Dictionary = game.infamy.book.acts[story_key]
+		broken.back=false
+		broken.when=game.infamy.now()
+		broken.seen=seen.filter(func(who:String): return who!=list[0] and who!="hero")
 	game.sound.cue("loss",-10.)
 	game._rumble(.32,.13)
 	_say(current,{"cherry":"Я тебе её помыть дал!","plum":"Это рабочая машина!","mint":"Ты куда без меня?","touring":"Там торт на заднем сиденье!","delivery":"Я ещё не разгрузился!","taxi":"А счётчик-то тикает!"}[current],"road_"+current)
@@ -326,7 +333,10 @@ func _horn() -> void:
 		return
 	horn=.82
 	game.sound.cue("horn",-10.)
-	_react("horn",game.car.position,"",1.48)
+	var heard:=_react("horn",game.car.position,"",1.48)
+	var driver:=str(game.car.friend_id)
+	var owner:=str(Cars.DRIVERS[driver][0]) if Cars.DRIVERS.has(driver) else ""
+	game.dares.contact("horn",owner,game.car.position,heard,{"car":driver})
 
 
 func _power() -> void:

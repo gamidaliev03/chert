@@ -2,6 +2,8 @@ extends RefCounted
 
 const Ledger := preload("res://sim/ledger.gd")
 const DAY := 1440
+const Wire := preload("res://sim/street_wire.gd")
+var wire: Wire
 
 var data: Dictionary
 var catalog: Dictionary = {}
@@ -9,6 +11,7 @@ var ledger: Ledger
 
 
 func _init(shared: Dictionary, venues: Array) -> void:
+	wire = Wire.new(shared)
 	data = shared.get_or_add("trade", {"orders": {}, "serial": 0, "quotes": {}, "memo": {}})
 	ledger = Ledger.new(shared)
 	for entry: Dictionary in venues:
@@ -73,13 +76,18 @@ func quote(id: String, item: String, minute: int) -> Dictionary:
 			var range_rubles := maxi(0, int(offer.get("variation", 0)))
 			var change := posmod(code.hash(), range_rubles * 2 + 1) - range_rubles
 			price = maxi(0, int(offer.price) + change)
-			data.quotes[code] = price
+			if range_rubles>0:
+				if data.quotes.size()>=512:
+					data.quotes.erase(data.quotes.keys()[0])
+				data.quotes[code] = price
 		return {"price": price, "code": code, "item": item, "venue": id, "name": offer.name,
 			"open": is_open(id, minute), "minutes": int(offer.get("minutes", 0))}
 	return {}
 
 
 func buy(id: String, item: String, expected: int, minute: int, defer_payment := false, pledge:=false, sponsor:="") -> String:
+	if item == "entry" and wire.barred(str(catalog.get(id,{}).get("kind",""))):
+		return ""
 	var offer := quote(id, item, minute)
 	if offer.is_empty() or not offer.open or int(offer.price) != expected:
 		return ""
@@ -113,6 +121,8 @@ func buy(id: String, item: String, expected: int, minute: int, defer_payment := 
 	var cause:="friend" if not sponsor.is_empty() else ("pledge" if pledge else ("tab" if defer_payment else "paid"))
 	credit.remember(id,shift.staff,cause,minute,-expected if contract.is_empty() else 0,contract,sponsor)
 	var history: Array = data.memo.get_or_add(id, [])
+	while history.size()>=16:
+		history.pop_front()
 	history.append({"kind": "paid" if contract.is_empty() else "tab", "minute": minute, "id": order_id, "staff": shift.staff})
 	return order_id
 
@@ -123,8 +133,32 @@ func collect(id: String, minute: int) -> Dictionary:
 		return {}
 	order.taken = true
 	var history: Array = data.memo[order.venue]
+	while history.size()>=16:
+		history.pop_front()
 	history.append({"kind": "served", "minute": minute, "id": id, "staff": order.staff})
+	if data.orders.size()>=128:
+		_prune(id)
 	return order.duplicate(true)
+
+
+func _prune(current: String) -> void:
+	# A tab or a promise has its own record. Keep the physical ticket for
+	# every visit still in progress, including the locker key on loan.
+	var retain:={current:true}
+	var active: Dictionary = data.get("leisure_play",{}).get("session",{})
+	retain[str(active.get("ticket",""))]=true
+	for visit: Dictionary in data.get("activities",{}).values():
+		for key: String in ["pending","locker_ticket"]:
+			if visit.has(key):
+				retain[visit[key]]=true
+	var candidates:=[]
+	for id: String in data.orders:
+		var entry: Dictionary = data.orders[id]
+		if entry.get("taken",false) and not retain.has(id):
+			candidates.append(id)
+	candidates.sort_custom(func(a,b): return int(data.orders[a].issued)<int(data.orders[b].issued))
+	for i in mini(candidates.size(),data.orders.size()-96):
+		data.orders.erase(candidates[i])
 
 
 func _valid(entry: Dictionary) -> bool:

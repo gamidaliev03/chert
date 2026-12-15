@@ -240,3 +240,44 @@ minibus_nap	eugene	0.87		Я не сплю, я репетирую поклон.
 minibus_song	eugene	1.07		Раз, два, три! А теперь с гармошкой!
 minibus_dare	eugene	1.04		Ну-ка, держи подушку! До двух очков!
 minibus_band	eugene	1.07		Да у нас тут целый оркестр!
+minibus_call_m	eugene	1.04		Это мой кошелёк! Сейчас позвоню!
+minibus_dare_f	xenia	1.04		Ну-ка, держи подушку! До двух очков!
+hall_meet	aidar	0.93		Молодой человек! Разрешите вас назначить?
+hall_yard	baya	1.0		Тём! Вон я, с зонтом!
+hall_camera	xenia	1.04		Артём! Только не смотри в объектив!
+hall_challenge	aidar	0.93		Зуев, давайте начистоту. Кто быстрее?
+hall_hail	xenia	1.04		Сюда, господин мэр! Весь двор уже в эфире!
+press_hello	xenia	1.04		Артём, придержи ленту! Опять уедут заголовки.
+press_stain	xenia	1.04		Руки-то у тебя в краске. А говорил, тебя здесь не было!
+press_stack	eugene	0.96		Горячие! Третий подъезд, и на остановку, как всегда.
+press_lie	xenia	1.04		Это я снимала! А ты себя на первую полосу?
+press_door	baya	0.96		Тём, про тебя уже весь подъезд болтает!
+press_bill	eugene	1.03		Беру всю пачку. Но если спросят, я здесь семечки продаю.
+press_done	xenia	1.03		А вот теперь в печать!
+press_miss	xenia	1.04		Поплыло. Ладно, попробуй ещё раз.
+minibus_purse	aidar	1.06		Ты смотри, у квакушки-то деньги!
+minibus_lens_f	xenia	1.07		Лови часы в окошке! Нам как раз на афишу!
+minibus_lens_m	eugene	1.07		Лови часы в окошке! Нам как раз на афишу!
+minibus_picture	aidar	1.04		А теперь фотографию можно подарить!
+wire_closed	aidar	1.02		Зуев? Спрячь кошелёк. Тебе сюда нельзя.
+wire_closed_f	xenia	1.08		Уже на всех афишах. Домой, Артём!
+wire_fine	eugene	1.01		До конца условного срока ничего не продаю.
+wire_seen	eugene	1.05		Это же чёрт из газеты!
+wire_seen_f	xenia	1.03		Девочки! Зуев у нас во дворе!
+wire_shoo	aidar	1.03		О, Зуев. Сворачивай обратно.
+wire_fact	xenia	1.02		Да я ж про него читала!
+wire_factory	eugene	1.06		Вся смена тебя в лицо знает.
+wire_market	aidar	1.08		Прячь ящики, Тёма идёт!
+wire_party	xenia	1.04		Артём! Хоть к нам не заходи!
+dare_air_start	xenia	1.07		Давай, Тём, разогрей народ у входа. Только не уведи их!
+dare_air_bad	xenia	1.1		Вечер в клубе, а все на рынке! Тём, ты издеваешься?
+dare_air_peace	xenia	1.08		Видела оба прыжка! Клуб тебе заплатит.
+dare_horn_start	eugene	1.13		Свадьбу отменили, а кортеж не предупредили. Погудим?
+dare_horn_bad	aidar	1.1		Мне теперь за машиной через весь город идти?
+dare_horn_peace	eugene	1.06		Ну вот, как и стояла. Почти.
+dare_pass_start	eugene	1.1		Давай пас! Только обратно в корзину!
+dare_pass_bad	eugene	1.1		Штаны отстираются! Наверное.
+dare_pass_peace	eugene	1.03		И фрукты целы, и народ доволен.
+dare_wake_start	eugene	1.09		Чем тише подъезд, тем громче я стучусь.
+dare_wake_bad	eugene	1.11		А что они днём спят?
+dare_wake_peace	eugene	1.11		Ладно. Полку прибьём в другой раз.

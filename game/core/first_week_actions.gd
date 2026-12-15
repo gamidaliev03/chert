@@ -57,7 +57,8 @@ func panel(point: String) -> bool:
 				rows.append(["Отдать продукты Рите", _run.bind(point, "give_groceries", "rita")])
 		"fairground":
 			var seller_present: bool = director.get("conflict") != null and director.conflict.props_on_sale()
-			if seller_present:
+			var denied: String = director.conflict.prop_refusal() if seller_present else ""
+			if seller_present and denied.is_empty():
 				if int(director.conflict.state.get("charges", 0)) == 0:
 					rows.append(["Сценический травмат «Гастролёр» · 3 хлопка · 240 ₽", director.conflict.buy_prop.bind("stage_popper")])
 				if not director.conflict.state.get("bar", false):
@@ -69,7 +70,7 @@ func panel(point: String) -> bool:
 			else:
 				body = "Брезент сложен. Реквизит с ярмарочной звездой уже у тебя."
 			if seller_present:
-				body += "\nПродавец сценического реквизита ждёт у зелёной вывески."
+				body += "\n"+("Продавец сценического реквизита ждёт у зелёной вывески." if denied.is_empty() else denied)
 		"store":
 			heading = "Прилавок"
 			body = "За одежду и закрытые упаковки на соседней улице платят по отдельности."

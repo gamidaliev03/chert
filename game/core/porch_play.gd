@@ -327,6 +327,10 @@ func _back(row:Dictionary) -> void:
 		game.minutes=fposmod(life.absolute_minute,1440.)
 		life._step_clock()
 	if not receipt.is_empty():
+		var people:Dictionary=row.get("callers",{})
+		if not people.is_empty() or receipt.tasks>0:
+			var person:="" if people.is_empty() else str(people.keys().back())
+			game.dares.contact("knocks",person,game.player.position,[],{"house":receipt.id,"knocks":people.size(),"tasks":receipt.tasks,"people":people})
 		var cash:=int(receipt.change)
 		var news:=str(receipt.news)
 		if cash!=0:

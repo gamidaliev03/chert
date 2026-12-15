@@ -34,6 +34,7 @@ var anchors
 var visible_location := ""
 var sign_minute := -1
 var near_open := false
+var near_barred := false
 var activity_minute := -1
 var feedback := ""
 var night_host: Node3D
@@ -65,7 +66,7 @@ func _init(owner: Node, world: Node) -> void:
 		if item.has("regulated_stock"):
 			district.mayor.register_outlet(key, item.regulated_stock.goods)
 		converted.append({
-			"id": key, "settlement": item.settlement_id, "name": item.name, "open": _time(data.opens_minute),
+			"id": key, "settlement": item.settlement_id, "name": item.name, "kind":item.kind, "open": _time(data.opens_minute),
 			"close": _time(data.closes_minute), "days": data.iso_weekdays, "seasons": data.seasons,
 			"menu": [{"id": "entry", "name": "Вход", "price": int(item.entry_rub), "minutes": 2}], "staff": staff,
 		})
@@ -102,30 +103,62 @@ func advance() -> void:
 		_spread_stories(now)
 
 
+func barred(id: String) -> bool:
+	return schedule.wire.barred(str(records.get(id,{}).get("kind","")))
+
+
+func _without_ticket(id: String) -> bool:
+	return str(own_venues.get(id,{}).get("pending","")).is_empty()
+
+
+func _free_exit(id: String) -> bool:
+	# Keep the doorway open until a player leaving the room is entirely
+	# outside the hinge sweep, including when a save loads at the threshold.
+	if sessions.inside(id):
+		return true
+	if not near_open and near_barred and visible_location==id:
+		return false
+	var lot: Dictionary = sessions.geometry.get(id,{})
+	if lot.is_empty():
+		return false
+	var p: Vector3 = (game.player.position-Vector3(lot.door)).rotated(Vector3.UP,-float(lot.yaw))
+	return absf(p.x)<1.45 and p.z > -1. and p.z < .54 and absf(p.y)<1.55
+
+
 func update() -> void:
 	if not is_instance_valid(anchors):
 		return
 	anchors.follow(game.player.position)
 	var clock := _minute()
+	var refused:=schedule.wire.infamous()
 	for id in night_ids:
 		if anchors.is_nearby(id):
-			var visit: Dictionary = own_venues.get(id, {})
-			anchors.set_open(id, schedule.is_open(id, clock) or sessions.inside(id) or not str(visit.get("pending", "")).is_empty())
+			var open := not refused and schedule.is_open(id,clock)
+			anchors.set_open(id, open or not _without_ticket(id) or _free_exit(id))
+	var front: String = anchors.EXISTING_CLUB_ID
+	if anchors.is_nearby(front):
+		var omit:=not refused or not _without_ticket(front) or _free_exit(front)
+		anchors.rope(front,not omit)
 	var near: String = anchors.nearest(game.player.position, 6.0)
 	_update_night_host(near, clock)
-	if near.is_empty() or (near == visible_location and _minute() == sign_minute):
+	if near.is_empty():
+		visible_location=""
 		return
-	var changed := near != visible_location
+	var locked := barred(near) and _without_ticket(near)
+	var changed := near != visible_location or locked!=near_barred
+	if not changed and _minute() == sign_minute and near_open == (not locked and schedule.is_open(near,clock) or not _without_ticket(near) or _free_exit(near)):
+		return
+	near_barred=locked
 	visible_location = near
 	sign_minute = _minute()
 	var entry := schedule.description(near, _minute())
 	if not entry.is_empty():
 		var quote := schedule.quote(near, "entry", _minute())
 		if anchors.has_method("update_sign"):
-			anchors.update_sign(near, "%s · %d ₽\n%s" % [
+			anchors.update_sign(near, "Зуеву вход закрыт\n%s"%entry.hours if locked else "%s · %d ₽\n%s" % [
 				"Открыто" if entry.open else "Закрыто", int(quote.get("price", 0)), entry.hours,
 			])
-		var should_open: bool = bool(entry.open) or sessions.inside(near) or own_venues.get(near, {}).get("pending", "") != ""
+		var should_open: bool = (bool(entry.open) and not locked) or _free_exit(near) or not _without_ticket(near)
 		if changed or should_open != near_open:
 			anchors.set_open(near, should_open)
 			near_open = should_open
@@ -220,6 +253,8 @@ func prompt(id: String) -> String:
 	var status := schedule.description(id, _minute())
 	if status.is_empty():
 		return ""
+	if barred(id) and _without_ticket(id) and not sessions.inside(id):
+		return "E   ·   %s  ·  Тебя узнали"%status.name
 	return "E   ·   %s %s" % [status.name, "" if status.open else "· закрыто"]
 
 
@@ -255,6 +290,8 @@ func panel(id: String) -> bool:
 	var same_party:bool=(id in night_ids or CLUB_PROGRAMMES.has(id)) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift)==_night_shift(id) and int(visit.get("entered_minute",0))+108>_minute()
 	if permit.is_empty() and not owed.is_empty() and not same_party:
 		return _turn_away(id,owed,status)
+	if permit.is_empty() and barred(id) and not same_party:
+		return _blacklist(id,status)
 	if not permit.is_empty():
 		if sessions.plans.has(id) or id in night_ids:
 			if sessions.inside(id):
@@ -293,6 +330,34 @@ func panel(id: String) -> bool:
 	return true
 
 
+func _blacklist(id: String, status: Dictionary) -> bool:
+	var history := schedule.ledger.credit
+	if history.history(id).get("last_minute",-1)!=_minute():
+		history.remember(id,str(status.staff),"refused",_minute())
+		game._save()
+	var voice := "wire_closed_f" if posmod(id.hash(),2)==1 else "wire_closed"
+	var reason := str(game.sound.LINES[voice].line)
+	var record: Dictionary = records[id]
+	var detail: String = {
+		"karaoke":"Микрофон в зал пустим. Тебя — нет.",
+		"casino":"Даже если поставишь всё на красное.",
+		"pour_house":"Держи стакан воды и на выход.",
+		"billiards":"У нас ни одного запасного кия.",
+		"sauna":"Мы только отмылись от твоей славы.",
+		"nightclub":"Твою фотографию знает каждая смена.",
+	}.get(str(record.kind),"В чёрном списке на всех сменах.")
+	if not feedback.is_empty():
+		reason=feedback+"\n"+reason
+		feedback=""
+	var rows:=[]
+	if not game.dares.route.done("air") and game.dares.route.logbook.active!="air":
+		rows.append(["Сорвать разогрев у «Полночи»",game.dares.from_gate])
+	rows.append(["Отойти",game._close])
+	game._open("venue_blacklist",str(record.name),"Лицо знакомое",reason+"\n"+str(detail),rows)
+	game.sound.dialogue(voice,null,"guard")
+	return true
+
+
 func _turn_away(id:String,bill:Dictionary,status:Dictionary) -> bool:
 	var owing:=schedule.ledger.amount_due(bill.id,_minute())
 	var price:=mini(owing,schedule.ledger.balance("hero"))
@@ -306,6 +371,8 @@ func _turn_away(id:String,bill:Dictionary,status:Dictionary) -> bool:
 		text="Сначала счёт. Паспорт в том же ящике, где ты его оставил."
 	elif bill.get("venue","")==id and bill.lender!=id:
 		text="За тебя другой человек платил. Вернёшь деньги, тогда и приходи."
+	if barred(id):
+		text+="\nСчёт примем. В зал всё равно не пустим."
 	var rows:=[]
 	if price>0:
 		rows.append(["Рассчитаться  ·  %d ₽"%price,_old_receipt.bind(id,bill.id,price)])
@@ -326,11 +393,16 @@ func _old_receipt(id:String,bill:String,sum:int) -> void:
 	game._save()
 	if due<=sum:
 		feedback="Забирай паспорт. Проходи!" if docs else "Квитанция у меня. Заходи!"
+		if barred(id):
+			feedback="Паспорт вернули. Счёт закрыт." if docs else "Счёт закрыт."
 	panel(id)
 
 
 func _buy(venue_id: String, expected: int, defer_payment := false,pledge:=false,sponsor:="") -> void:
 	if not str(own_venues.get(venue_id, {}).get("pending","")).is_empty():
+		return
+	if barred(venue_id):
+		panel(venue_id)
 		return
 	var ticket := schedule.buy(venue_id, "entry", expected, _minute(), defer_payment,pledge,sponsor)
 	if ticket.is_empty():
@@ -376,6 +448,9 @@ func _buy(venue_id: String, expected: int, defer_payment := false,pledge:=false,
 
 
 func _ask_tab(id: String, amount: int, employee: String) -> void:
+	if barred(id):
+		panel(id)
+		return
 	if district.friday.hygiene.refuses_credit():
 		feedback = "Проветрись, потом поговорим. Оплатить вход можно у кассы."
 		panel(id)

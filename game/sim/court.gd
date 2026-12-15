@@ -248,6 +248,9 @@ func sentence(surrender:bool) -> Dictionary:
 		rep.act("court/record","resist",PATROL,"У Тёмы теперь судимость. Дело вот в этой папке.",c.seen,0,"station")
 	else:
 		c.status="Штраф"
+		if int(c.severity)>=2 or c.fled:
+			c.probation=1440
+			data.probation_until=maxi(int(data.get("probation_until",0)),rep.now()+int(c.probation))
 	data.wanted=0
 	data.previous=int(data.get("previous",0))+1
 	return c.duplicate(true)
@@ -266,6 +269,8 @@ func release(result:Dictionary) -> Dictionary:
 	var c:=active()
 	c.credit=clampi(int(result.get("credit",0)),0,int(c.sentence)-1)
 	c.served=int(c.sentence)-int(c.credit)
+	c.probation=1440+int(c.credit)
+	data.probation_until=maxi(int(data.get("probation_until",0)),rep.now()+int(c.served)+int(c.probation))
 	c.allies=result.get("allies",[])
 	c.snitch=result.get("snitch",false)
 	c.respect=int(result.get("respect",0))

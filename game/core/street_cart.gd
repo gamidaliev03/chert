@@ -330,6 +330,7 @@ func _hit(game,dt:float) -> void:
 		bumpers[id]=3.7
 		_allowance=.11
 		var seen:Array=street.react("spill",pos,{"owner":id,"velocity":motion})
+		game.dares.contact("bump",id,pos,seen)
 		var stats:Dictionary=game.infamy.book.story.get_or_add("street_cart",{})
 		if int(stats.get("targets",0))<12 and game.infamy.act("sidewalk/"+id,"cart",id,"У меня до сих пор колесо на брюках.",seen,0,"market",street.area if not street.area.is_empty() else "brod"):
 			stats.targets=int(stats.get("targets",0))+1
@@ -339,11 +340,12 @@ func _hit(game,dt:float) -> void:
 		best_chain=maxi(best_chain,chains)
 		stats.chain=maxi(int(stats.get("chain",0)),best_chain)
 		stats.hits=int(stats.get("hits",0))+1
-		game.sound.cue("clatter",-19.)
-		game.fx.impact(who.global_position+Vector3.UP*.38,.59)
+		var jolt := smoothstep(2.2, 9.5, speed)
+		game.sound.cue("clatter",lerpf(-22.,-14.,jolt))
+		game.fx.impact(who.global_position+Vector3.UP*.63,lerpf(.55,1.82,jolt),false,(dir*.32+axis*side))
 		if chains>=2:
 			game.fx.celebrate(who.global_position,false)
-		game._rumble(.18,.13)
+		game._rumble(lerpf(.12,.34,jolt),.08+.09*jolt)
 		var loss:=clampf(speed*.11,.35,1.)
 		speed*=.69+.046*_grade
 		boost*=.47

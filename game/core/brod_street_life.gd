@@ -7,6 +7,7 @@ const Destinations := preload("res://sim/street_destinations.gd")
 const Walks := preload("res://core/neighborhood_walks.gd")
 const North := preload("res://world/north/survey.gd")
 const Attention := preload("res://core/street_attention.gd")
+const Wire := preload("res://sim/street_wire.gd")
 const Reactions := preload("res://core/street_reactions.gd")
 const Parking := preload("res://core/street_parking.gd")
 const Reach := preload("res://core/interaction_reach.gd")
@@ -68,6 +69,7 @@ var friday
 var world
 var actors := {}
 var routes := {}
+var wire: Wire
 var area := ""
 var reconsider := 0.0
 var memories: Dictionary
@@ -143,6 +145,7 @@ func setup(owner_game, story) -> void:
 	circle = Circle.new(friday.population, friday.campaign)
 	contacts = circle.contacts
 	conversations = Conversations.new(self, circle)
+	wire = Wire.new(game.dinner.state)
 	reactions = Reactions.new(self)
 
 
@@ -179,6 +182,8 @@ func advance(delta: float, landscape) -> void:
 		_indoor(delta)
 		if friday.region != null and friday.region.home_resident != null:
 			friday.region.home_resident.animate(game, friday, delta)
+	if is_instance_valid(_bubble):
+		_align_bubble()
 	_bubble_time -= delta
 	_silence -= delta
 	if _bubble_time <= 0.0 and is_instance_valid(_bubble):
@@ -1001,6 +1006,37 @@ func _dress_for_weather() -> void:
 		person.call("shelter", rain, umbrella, person.get_meta("canopy", Color("#d1894c")))
 
 
+func echo_report() -> Dictionary:
+	var nearby := {}
+	for id: String in reactions.active:
+		var x: Dictionary = reactions.active[id]
+		if x.has("report"):
+			nearby[id]=[x.action,x.report.why,x.report.source]
+	return {"near":nearby,"area":Wire.neighbourhood(area,game.player.position),"public":wire.public_face(),"barred":wire.infamous(),"probation":wire.probation(),"speech":str(_bubble.text) if is_instance_valid(_bubble) else ""}
+
+
+func recognition(id: String, actor: Node3D) -> Dictionary:
+	if not wire.has_news() or not actors.has(id):
+		return {}
+	var district := Wire.neighbourhood(area, actor.global_position)
+	var news:=wire.reaction(id,district,Wardrobe.is_woman(friday.population.current_profile(id)))
+	if news.get("action","")=="film" and actor.get("_prop_kind")!="phone":
+		news.action="suspect" if actor.get("_prop_kind")=="parcel" else "alert"
+	return news
+
+
+func remark(actor: Node3D, note: Dictionary, gesture: String, expression: String) -> void:
+	if _silence>0:
+		return
+	var voice := str(note.get("voice",""))
+	var line := str(note.line)
+	if not voice.is_empty() and game.sound.LINES.has(voice):
+		line=str(game.sound.LINES[voice].line)
+		if game.sound.line_id.is_empty():
+			game.sound.dialogue(voice,actor,expression)
+	_say(actor,line,gesture,expression)
+
+
 func _notice(id: String, item: Dictionary) -> void:
 	var actor: Node3D = item.actor
 	if _silence > 0 or not _in_view(actor.global_position) or game.driving or game.mode != "play":
@@ -1008,6 +1044,7 @@ func _notice(id: String, item: Dictionary) -> void:
 	var line := ""
 	var gesture := "nod"
 	var familiar := bool(actor.get_meta("familiar", false))
+	var report := recognition(id,actor)
 	if familiar and memories.get(id, {}).get("fought", false):
 		line = "Обходи меня стороной."
 		gesture = "guard"
@@ -1023,6 +1060,11 @@ func _notice(id: String, item: Dictionary) -> void:
 	elif familiar and circle.angry(id):
 		line = "Не до тебя мне, Тёма."
 		gesture = "shake"
+	elif not report.is_empty():
+		if Reach.clear(actor.get_world_3d(),actor.global_position,game.player.global_position):
+			var mood: Array = Reactions.EXPRESSIONS[report.action]
+			remark(actor,report,mood[0],mood[1])
+		return
 	elif familiar:
 		line = "О, Тёма! Как сам?"
 		gesture = "wave"
@@ -1048,20 +1090,54 @@ func _notice(id: String, item: Dictionary) -> void:
 		_say(actor, line, gesture)
 
 
+func _align_bubble() -> void:
+	# Fixed-size labels are measured in font pixels. Shift long lines back
+	# onto the visible canvas without changing the 3D speaker or depth test.
+	var camera: Camera3D=game.camera
+	var viewport:=get_viewport().get_visible_rect().size
+	var source:=_bubble.global_position
+	if camera.is_position_behind(source):
+		_bubble.visible=false
+		return
+	var point:=camera.unproject_position(source)
+	_bubble.visible=Rect2(Vector2.ZERO,viewport).has_point(point) and _in_view(_bubble.get_parent_node_3d().global_position)
+	if not _bubble.visible:
+		return
+	var unit:=maxf(.01,viewport.y*_bubble.pixel_size)
+	var margin:=minf(viewport.x*.47,float(_bubble.get_meta("half_width",100.))*unit+9.)
+	var offset:=clampf(point.x,margin,viewport.x-margin)-point.x
+	_bubble.offset=Vector2(offset/unit,0)
+
+
 func _say(actor: Node3D, words: String, gesture: String, expression := "curious") -> void:
 	if _silence > 0 or words.is_empty():
 		return
 	_bubble = Label3D.new()
-	_bubble.text = words
+	var lines:=words
+	if words.length()>23:
+		var split:=-1
+		for at in range(5,words.length()-4):
+			if words[at]==" " and (split<0 or absf(at-words.length()*.5)<absf(split-words.length()*.5)):
+				split=at
+		if split>=0:
+			lines=words.left(split)+"\n"+words.substr(split+1)
+	_bubble.text = lines
+	_bubble.no_depth_test = true
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_bubble.fixed_size = true
+	_bubble.font=preload("res://ui/fonts/GolosText.ttf")
 	_bubble.font_size = 27
+	var longest:=.0
+	for row in lines.split("\n"):
+		longest=maxf(longest,_bubble.font.get_string_size(row,HORIZONTAL_ALIGNMENT_LEFT,-1,27).x)
+	_bubble.set_meta("half_width",longest*.5+10.)
 	_bubble.outline_size = 9
 	_bubble.pixel_size = .00154
 	_bubble.modulate = Color("#fff2cc")
 	_bubble.outline_modulate = Color("#102b35")
-	_bubble.position.y = 1.58 if actor.get_meta("seated", false) else 2.23 if actor.get_meta("rain", false) else 2.01
+	_bubble.position.y = 1.82 if actor.get_meta("seated", false) else 2.46 if actor.get_meta("rain", false) else 2.26
 	actor.add_child(_bubble)
+	_align_bubble()
 	_bubble_time = clampf(1.1 + words.length() * .06, 1.95, 3.6)
 	_silence = _bubble_time + 3.8
 	actor.call("speaking", _bubble_time * .77, expression)

@@ -165,7 +165,7 @@ func _observation() -> void:
 		game.hud.message("260 ₽ на дополнительное место не хватает. Бесплатный осмотр уже проведён.")
 		return
 	visit.paid = PRICE
-	visit.transaction = story.campaign.ledger.state.transfers.size()
+	visit.transaction = story.campaign.ledger.receipt()
 	story.hygiene.body.hp = 100.0
 	_pass(30)
 	if game.panel == "hospital_doctor":

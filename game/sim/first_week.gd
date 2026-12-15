@@ -58,7 +58,7 @@ func _restore_rita_savings() -> void:
 		ledger.state.wallets.rita = RITA_SAVINGS
 	else:
 		# Legacy share payments could create her wallet from zero. Reconstruct its opening balance.
-		var net := 0
+		var net := int(ledger.state.get("statement_archive",{}).get("rita",0))
 		for entry: Dictionary in ledger.state.transfers:
 			if entry.to == "rita":
 				net += int(entry.amount)

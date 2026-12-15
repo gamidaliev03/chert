@@ -308,8 +308,20 @@ func dispose() -> void:
 	_remove_prop_vendor()
 
 
+func prop_refusal() -> String:
+	if not is_instance_valid(story.street_people) or story.street_people.wire==null:
+		return ""
+	var news = story.street_people.wire
+	var left: int = news.probation()
+	if left>0:
+		return "До конца условного срока ничего не продаю. Ещё %d ч %02d мин."%[floori(left/60.),left%60]
+	if news.infamous():
+		return "Весь город уже видел твои фокусы. Ярмарка тебе реквизит больше не выдаст."
+	return ""
+
+
 func buy_prop(kind: String) -> void:
-	if not props_on_sale() or kind not in ["stage_popper", "stage_bar"]:
+	if not props_on_sale() or kind not in ["stage_popper", "stage_bar"] or not prop_refusal().is_empty():
 		return
 	if not prop_counter_near(game.player.position, 3.0):
 		return
@@ -359,6 +371,13 @@ func prop_counter_near(at: Vector3, reach := 2.6) -> bool:
 func open_prop_counter() -> bool:
 	if not props_on_sale() or not prop_counter_near(game.player.position):
 		return false
+	var denied := prop_refusal()
+	if not denied.is_empty():
+		var clerk := str(story.population.current_profile(seller()).name)
+		game._open("fairground_refusal","СТАРАЯ ЯРМАРКА",clerk,denied,[["Уйти",game._close]])
+		if story.street_people.wire.probation()>0:
+			game.sound.dialogue("wire_fine",prop_seller,"guard")
+		return true
 	var rows: Array = []
 	if int(state.get("charges", 0)) == 0:
 		rows.append(["Сценический травмат «Гастролёр» · 3 хлопка · 240 ₽", buy_prop.bind("stage_popper")])
@@ -1014,6 +1033,8 @@ func _finish_sentence(result:Dictionary={}) -> void:
 	elif not incidents.advance(int(story.absolute_minute), story.campaign.reputation.count()):
 		return
 	story.absolute_minute = maxf(story.absolute_minute, float(ends_at))
+	var court: Dictionary = game.infamy.book.story.get_or_add("court",{})
+	court.probation_until=maxi(int(court.get("probation_until",0)),int(story.absolute_minute)+1440+clampi(int(result.get("credit",0)),0,Incidents.SENTENCE_GAME_MINUTES-1))
 	game.minutes = fposmod(story.absolute_minute, 1440.0)
 	story.hygiene.body.vital_minute = int(story.absolute_minute)
 	game._close()

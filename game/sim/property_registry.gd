@@ -35,7 +35,7 @@ func purchase(id: String, expected: int, minute: int) -> bool:
 		"key": "estate_key_" + id,
 		"paid": amount,
 		"minute": minute,
-		"transfer": bank.state.transfers.size(),
+		"transfer": bank.receipt(),
 		"version": expected + 1
 	}
 	records.viewing = ""

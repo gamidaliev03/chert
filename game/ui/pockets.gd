@@ -4,7 +4,8 @@ const Mall := preload("res://sim/mall_accounts.gd")
 const Wardrobe := preload("res://sim/hero_wardrobe.gd")
 const FittingRoom := preload("res://ui/fitting_room.gd")
 const Goods := preload("res://core/regional_trade.gd")
-const PLACES := {"hero":"Артём", "store":"Универмаг", "food_court":"Раздача в ТЦ",
+const PLACES := {"brod_projects":"Казна Брода", "brod_bus":"Автобусный парк", "brod_cross":"Подстанция", "brod_builders":"Строители", "brod_home":"Ремонт домов",
+	"hero":"Артём", "store":"Универмаг", "food_court":"Раздача в ТЦ",
 	"fairground":"Старая ярмарка", "bank":"Банк", "jobs":"Касса подработок",
 	"delivery":"Разгрузка", "receiving":"Приёмка", "pawnshop":"Ломбард",
 	"fishers_satchel_cash":"Барсетка Орлова", "do_poluchki":"До получки",
@@ -50,6 +51,9 @@ static func display(game: Node, page := 0) -> void:
 		contents.append("Куртка Санька")
 	var body := "Наличные %d ₽   ·   На карте %d ₽\nВещи: %s" % [
 		int(data.cash), int(data.card), ", ".join(contents) if not contents.is_empty() else "пусто"]
+	var summary:Dictionary=data.get("statement_archive",{})
+	if not summary.is_empty() and page==0:
+		body+="\nАрхив %d операций    +%d ₽    −%d ₽"%[summary.count,summary.income,summary.spent]
 	var transfers: Array = data.get("transfers", [])
 	var personal := transfers.filter(func(row: Dictionary) -> bool: return row.from == "hero" or row.to == "hero")
 	var end := personal.size() - page * 5

@@ -151,7 +151,32 @@ def scooter():
     put(x,0,clinks*.89)
     save("skatewin",x)
 
+def verge():
+    """A soft low heel and two rustles as the sole brushes past grass."""
+    global RNG
+    other = RNG
+    RNG = np.random.default_rng(857)
+    for variation in range(3):
+        t = wave(.305)
+        bend_s = bend(t, 129 + variation * 8, 64, .026)
+        heel = (.45 * bend_s + .16 * noise(t, 178, 104)) * np.exp(-31 * t)
+        leaves = noise(t, 1870 + 95 * variation, 985) * .41
+        leaves *= np.exp(-18*t) * (1 - np.exp(-102*t))
+        for j in range(7):
+            dip = RNG.uniform(.035, .155)
+            leaves += noise(t, 900 + j * 250, 630) * .066 * np.exp(-((t-dip)/.014)**2)
+        save("grass"+str(variation),(heel+leaves)*(1-np.exp(-560*t)),.64)
+    t = wave(.335)
+    # A short, rounded glissando at the apex of a cartoon ricochet.
+    x = .48*bend(t, 456, 765, .026) + .25*bend(t, 688, 1146, .024)
+    y = .16*bend(t, 1500, 1134, .025)
+    put(x,.046,y * np.exp(-t*15))
+    save("glint", x * (1 - np.exp(-98*t)) * np.exp(-t*15), .55)
+    RNG = other
+
+
 if __name__=='__main__':
     foley()
     theme()
     scooter()
+    verge()

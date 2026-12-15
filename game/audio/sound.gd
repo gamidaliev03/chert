@@ -235,7 +235,7 @@ func _radio_music() -> void:
 		var item := programme.next(shared)
 		_play(groups.Music, "kunis/" + str(item.clip), -25.0 if groups.Voice.playing else -17.0, false)
 		if item.has("caption"):
-			station_message.emit(item.caption)
+			station_message.emit(str(item.caption).replace("♪ ","Кунис  ·  "))
 	else:
 		theme_started = not theme_started
 		_play(groups.Music, "brod_river" if theme_started else "radio_song", -25.0 if theme_started else -29.0, false)

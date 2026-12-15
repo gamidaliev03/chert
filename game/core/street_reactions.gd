@@ -262,7 +262,7 @@ func advance(dt: float) -> void:
 	_ride_events()
 	if _encounter <= .0:
 		_encounter = .32
-		if not game.driving and not game.scooter.active and not memory.records.is_empty():
+		if not game.driving and not game.scooter.active and (not memory.records.is_empty() or street.wire.has_news()):
 			_encounters()
 	# Story residents have their own movement and pose drivers. Give them
 	# the same expressions and gestures without pulling them off their mark.
@@ -282,7 +282,8 @@ func _ride_events() -> void:
 	# holding the handlebars against a wall must not farm applause.
 	if game.scooter.active:
 		if game.scooter.just_landed and game.scooter.spin_count > _last_trick:
-			react("trick", game.player.global_position, {"height": .73})
+			var viewers:=react("trick", game.player.global_position, {"height": .73})
+			game.dares.contact("trick","",game.player.global_position,viewers)
 		if game.scooter.hit_timeout > .0 and not _bumped:
 			react("clatter", game.player.global_position, {"height": .36})
 		_bumped = game.scooter.hit_timeout > .0
@@ -359,7 +360,7 @@ func _encounters() -> void:
 	var light := Senses.daylight(minute, game.raining)
 	var at: Vector3 = game.player.global_position
 	for id: String in _near:
-		if not memory.records.has(id) or active.has(id) or _seconds < float(_after.get(id, .0)):
+		if active.has(id) or _seconds < float(_after.get(id, .0)):
 			continue
 		if not is_instance_valid(_near[id]):
 			continue
@@ -370,7 +371,17 @@ func _encounters() -> void:
 		if delta.length_squared() > 5.4 * 5.4 or not Senses.vision(delta, -actor.global_basis.z, light, 1., game.player.crouched):
 			continue
 		var note := memory.recall(id, minute)
-		if note.is_empty() or not note.known or not Reach.clear(actor.get_world_3d(), actor.global_position, at):
+		var direct := not note.is_empty() and bool(note.known)
+		var report: Dictionary = street.recognition(id,actor) if not direct or not str(note.get("source","")).is_empty() else {}
+		if (not direct and report.is_empty()) or not Reach.clear(actor.get_world_3d(), actor.global_position, at):
+			continue
+		if not report.is_empty():
+			var response := _begin(id, actor, report.action, at + Vector3.UP * 1.57, 2, 2.12, .16)
+			if not response.is_empty():
+				response.hero = true
+				response.speaker = true
+				response.report = report
+				_after[id] = _seconds + 54.
 			continue
 		var profile: Dictionary = street.friday.population.current_profile(id)
 		var initiative := Senses.resolve(id, profile, note.owner, street.circle.angry(id))
@@ -448,12 +459,16 @@ func _start(id: String, state: Dictionary, mobile: bool) -> void:
 				state.dest = target
 				state.speed = previous
 				state.coast = duration
-	if not state.speaker or not MESSAGE.has(state.kind) or not mobile:
+	if not state.speaker or (not MESSAGE.has(state.kind) and not state.has("report")) or not mobile:
 		return
 	var hero: Vector3 = game.player.global_position
 	if _seconds < _next_remark or street._silence > .0 or actor.global_position.distance_squared_to(hero) > 9. * 9.:
 		return
 	if game.mode != "play" or not street._in_view(actor.global_position):
+		return
+	if state.has("report"):
+		street.remark(actor,state.report,gesture,behaviour[1])
+		_next_remark = _seconds + 5.4
 		return
 	var line := str(MESSAGE[state.kind][2 if state.memory else 0 if id == state.owner else 1])
 	if not line.is_empty():

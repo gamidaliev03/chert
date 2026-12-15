@@ -260,12 +260,21 @@ func _marker(spot: Dictionary,current: Dictionary) -> void:
 	if keys.method=="touch" and at.y>h-268. and at.x>w-205.:
 		at.y = h-281.
 	var center := _point(run.feet,1.05)
-	if absf(center.x-at.x)<52. and absf(center.y-at.y)<85.:
+	# Leave the whole reach of a hand and its parcel visible. Preserve the
+	# side of the doorway as the camera pans past the player's shoulder.
+	var handoff := type in ["enter","deliver","leave","pick"] and absf(center.x-at.x)<134. and absf(center.y-at.y)<115.
+	if handoff:
+		var side := signf(at.x-center.x)
+		if absf(at.x-center.x) < 12.:
+			side = Plan.side(flat)
+		at.x = clampf(center.x+side*maxf(97.+rad,absf(at.x-center.x)),rad+23.,w-rad-23.)
+		at.y = clampf(minf(at.y,center.y-98.),151.,h-131.)
+	elif absf(center.x-at.x)<52. and absf(center.y-at.y)<85.:
 		at.x = clampf(center.x+(69. if at.x>center.x else -69.),45.,w-45.)
 	if stage.reduced==false:
 		at.y += sin(3.157*stamp+flat)*2.18
 	if natural.distance_to(at)>36.:
-		draw_line(at,natural.lerp(at,.265),Color(color,.59),2.,true)
+		draw_line(at,natural.lerp(at,.54 if handoff else .265),Color(color,.59),2.,true)
 	if here:
 		var pulse := (1.+sin(stamp*5.16))*.5
 		draw_arc(at,rad+3.+pulse*4.,.0,TAU,35,Color(color,.576-.32*pulse),2.,true)

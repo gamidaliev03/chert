@@ -163,10 +163,11 @@ func _bump(game, impact:float, normal:Vector3) -> void:
 	boost = 0
 	if in_air>.05:
 		foul = true
-	game.sound.cue("clatter",-13)
+	var force := smoothstep(2.4,10.8,impact)
+	game.sound.cue("clatter",lerpf(-19.,-11.,force))
 	var point:Vector3 = game.player.position+Vector3.UP*.19-normal*.31
-	game.fx.impact(point,clampf(impact*.12,.54,1.6))
-	game._rumble(.29,.16)
+	game.fx.impact(point,lerpf(.41,1.95,force),false,normal)
+	game._rumble(lerpf(.14,.44,force),lerpf(.08,.19,force))
 	if impact > 6:
 		_tag("Зацепил край",.87)
 

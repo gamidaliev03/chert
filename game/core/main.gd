@@ -7,6 +7,7 @@ const Infamy:=preload("res://sim/infamy.gd")
 var infamy:Infamy
 var hurry:=false
 var episodes:=preload("res://core/episodes.gd").new(self)
+var dares:=preload("res://core/yard_dares.gd").new(self)
 var porch:=preload("res://core/porch_play.gd").new(self)
 var road:=preload("res://core/road_guard.gd").new(self)
 var patrol:=preload("res://core/collection_patrol.gd").new(self)
@@ -1534,14 +1535,17 @@ func _money_handoff(delta: float) -> void:
 		money_gesture_left = maxf(0.0, money_gesture_left - delta)
 		if money_gesture_left == 0.0:
 			_update_props()
-	if last_transfer < 0 or entries.size() < last_transfer:
-		last_transfer = entries.size()
-	if entries.size() == last_transfer:
+	var latest := int(entries.back().get("id",entries.size())) if not entries.is_empty() else 0
+	if last_transfer < 0 or latest < last_transfer:
+		last_transfer = latest
+	if latest == last_transfer:
 		return
 	var previous := last_transfer
-	last_transfer = entries.size()
-	for i in range(entries.size() - 1, previous - 1, -1):
+	last_transfer = latest
+	for i in range(entries.size() - 1, -1, -1):
 		var row: Dictionary = entries[i]
+		if int(row.get("id",i+1))<=previous:
+			break
 		if row.from != "hero" and row.to != "hero":
 			continue
 		var outgoing: bool = row.from == "hero"
@@ -1657,9 +1661,10 @@ func _track_impact() -> void:
 		return
 	impact_latched = true
 	if fx:
-		fx.impact(car.impact_point, car.collision_speed*.22, true)
-	sound.cue("crunch",-7)
-	_rumble(.6,.24)
+		fx.impact(car.impact_point, car.collision_speed*.22, true, car.impact_point - car.global_position)
+	var hit := smoothstep(2.7, 13.0, car.collision_speed)
+	sound.cue("crunch", -14. + 7. * hit)
+	_rumble(.28 + .39 * hit, .11 + .15 * hit)
 	var result := motor_pool.impact(self,car.collision_speed)
 	var witness: String = traffic.witness_impact(car.impact_driver)
 	hud.message(result if witness.is_empty() else result + " Водитель тебя узнал: " + witness + ".")
@@ -1738,7 +1743,7 @@ func _pause() -> void:
 	if friday.active:
 		rows.append(["Куда в городе?  ·  H",trips.menu])
 		if not street_games.active() and not road.live():
-			rows.append(["Навыки и счета  ·  U",func(): _close(); blackbook.enter()])
+			rows.append(["Дела двора, навыки и счета  ·  U",func(): _close(); blackbook.enter()])
 	var body := "Текущий прогресс записан." if slot.error.is_empty() else slot.error
 	if street_games.active():
 		body+=" Время забега остановлено. После перезагрузки старт придётся взять заново."
@@ -2027,6 +2032,8 @@ func _refresh_readout(delta: float) -> void:
 func _objective() -> String:
 	if street_games.active():
 		return street_games.objective()
+	if dares.guiding():
+		return dares.hint()
 	if friday.active:
 		var pin:=str(dinner.state.get("chosen_street",""))
 		if not pin.is_empty() and not visit_was_inside and friday.OpenWorld.BROD_MAP.has(pin):
@@ -2063,6 +2070,10 @@ func _update_marker() -> void:
 	var target := DOOR
 	var name := "До получки"
 	var prologue := friday.marker() if friday.active else {}
+	if dares.guiding():
+		var task:=dares.marker()
+		if not task.is_empty():
+			prologue=task
 	if street_games.active() and not street_games.guide().is_empty():
 		prologue=street_games.guide()
 	if not prologue.is_empty() and not visit_was_inside:
@@ -2222,11 +2233,12 @@ func _publish_qa() -> void:
 		"vice":infamy.report() if infamy!=null and friday.active else {},"ignition":keys.report(),"cart":downhill.report(),"race":street_games.report(),"scooter":scooter.report(),"touch":hud.touch,
 		"serial":friday.region.get("serial").brief() if friday.region != null and friday.region.get("serial") != null else {},
 		"objective": hud.objective_label.text, "marker":hud.marker_label.text if hud.marker.visible else "",
-		"lens":lens.report() if lens else {},"fx": {"particles":fx.emitted,"footsteps":fx.footsteps,"surface":fx.ground_kind,"speed":fx.current_speed} if fx else {},
+		"lens":lens.report() if lens else {},"fx": {"particles":fx.emitted,"footsteps":fx.footsteps,"surface":fx.ground_kind,"speed":fx.current_speed,"stars":fx.stars,"contacts":fx.contacts,"impacts":fx.impacts,"loaded":fx.active.size(),"side":fx._shoe,"drop":fx.last_drop} if fx else {},
 		"radar": hud.radar.visible if hud.radar != null else false,
 		"nav_pin": [radar_target.x, radar_target.z] if radar_target.is_finite() else [],
 		"mall": {"town":friday.region.malls.town, "book":friday.region.malls.accounts.book} if friday.region != null and friday.region.malls != null else {},
 		"mayor_street": {"available":friday.region.mayor_street.available(),"covered":friday.region.mayor_street.guarding(),"record":friday.region.mayor_street.record} if friday.region != null else {},
+		"dare":dares.report(),"wire":friday.street_people.echo_report() if is_instance_valid(friday.street_people) else {},
 		"street_people": walkers, "ground_cells": terrain._cells.size() if is_instance_valid(terrain) else 0,
 		"detail_cells": terrain._detail_at.size() if is_instance_valid(terrain) else 0,
 		"pursuit": friday.region.pursuit.tracks if friday.region != null and friday.region.pursuit != null else {},
@@ -2338,8 +2350,8 @@ func _rumble(amount: float, dur: float) -> void:
 
 func impact_reply(at: Vector3, successful: bool) -> void:
 	if fx:
-		fx.impact(at+Vector3.UP*1.19,.72 if successful else 1.0)
-	sound.cue("bonk",-14.0)
+		fx.impact(at+Vector3.UP*1.19,.72 if successful else 1.0,false,at-player.position)
+	sound.cue("bonk",-15.0 if successful else -12.0)
 	_rumble(.25 if successful else .4,.1)
 
 
@@ -2387,6 +2399,11 @@ func _activity() -> void:
 			status = "Подмена  ·  без срока" if friday.campaign.progress.has("overtime") else "До субботы, 08:00"
 		else:
 			status = "Слава    %d/20" % recognized
+		if dares.guiding():
+			var task:=dares.route.running()
+			title="Во дворе   ·   "+str(dares.Day.DEF[task.key][0])
+			fraction=float(task.phase)/(3. if task.key=="horn" else 2.)
+			status="U   ·   Дела двора"
 		if not title.is_empty() and title!=journey_last:
 			if not journey_last.is_empty():
 				sound.cue("task",-19.0)
