@@ -1,5 +1,6 @@
 extends CharacterBody3D
 
+const CakeGrip := preload("res://characters/cake_grip.gd")
 const TVGrip := preload("res://characters/tv_grip.gd")
 const StreetReach := preload("res://characters/street_reach.gd")
 
@@ -459,6 +460,8 @@ func pose(speed: float, seated: bool, delta: float) -> void:
 	_steady_prop(cycle)
 	if _prop_kind.begins_with("tv/") and _prop.get_child_count()>0 and is_inside_tree():
 		TVGrip.apply(self,cycle)
+	elif _prop_kind=="cake" and _prop.get_child_count()>0 and is_inside_tree():
+		CakeGrip.apply(self,cycle)
 	_keep_dry()
 	if riding:
 		_scooter.apply(self, delta, landing)
@@ -732,11 +735,11 @@ func shelter(wet: bool, owns_umbrella: bool, tint := Color.WHITE) -> void:
 				var canopy := original.duplicate() as StandardMaterial3D
 				canopy.albedo_color = tint
 				mesh.set_surface_override_material(0, canopy)
-	_umbrella.visible = _prop_kind != "parcel" and not _prop_kind.begins_with("tv/")
+	_umbrella.visible = _prop_kind not in ["parcel","cake"] and not _prop_kind.begins_with("tv/")
 
 
 func _keep_dry() -> void:
-	if _prop_kind == "parcel" or _prop_kind.begins_with("tv/"):
+	if _prop_kind in ["parcel","cake"] or _prop_kind.begins_with("tv/"):
 		return
 	if _soaked > .0:
 		_head.rotation.x -= .18
@@ -814,13 +817,15 @@ func hold(kind: String) -> void:
 	_begin_blend(.206 if kind == "parcel" or _prop_kind == "parcel" else .162)
 	_prop_kind = kind
 	if is_instance_valid(_umbrella):
-		_umbrella.visible = _sheltered and kind != "parcel" and not kind.begins_with("tv/")
+		_umbrella.visible = _sheltered and kind not in ["parcel","cake"] and not kind.begins_with("tv/")
 	if not is_instance_valid(_prop):
 		return
 	for child in _prop.get_children():
 		child.free()
 	if kind.begins_with("tv/"):
 		TVGrip.put(self,_prop,kind)
+	elif kind=="cake":
+		CakeGrip.put(self)
 	elif kind in ["cash", "bank_card"]:
 		var card := kind == "bank_card"
 		_box(_prop, Vector3(.087 if card else .14, .003 if card else .009, .055 if card else .069), Vector3(.02, -.015, -.024), Color("#437980") if card else Color("#99ad87"))

@@ -115,6 +115,8 @@ func enter(new_campaign: bool, snapshot: Dictionary = {}) -> void:
 	intro_shown = bool(snapshot.get("intro_shown", false))
 	read_minute = -1
 	room = str(snapshot.get("room", "home"))
+	if game.get("nights")!=null:
+		game.nights.resume()
 	if not snapshot.is_empty() and not room.is_empty() and game.player.position.z > -10000.0:
 		game.player.position.z -= 14000.0
 	if snapshot.is_empty():
@@ -162,7 +164,7 @@ func advance(delta: float) -> void:
 		street_people.advance(delta, landscape)
 	hospital.update()
 	conflict.update(delta)
-	game.cabin.advance()
+	game.cabin.advance(delta)
 	if _resolve_critical_health():
 		return
 	var call := phone.active()
@@ -353,6 +355,9 @@ func target(at: Vector3) -> String:
 				if spot.begins_with("serial/"):
 					return spot
 			return "market_cart"
+		var invitation: String = game.cabin.meeting.spot()
+		if invitation != "":
+			return invitation
 		if region != null:
 			return region.spot()
 		if conflict.prop_counter_near(at):
@@ -422,6 +427,9 @@ func marker() -> Dictionary:
 			if point.is_finite() and game._flat_distance(point,game.player.position)>1.60:
 				return {"name": str(OpenWorld.BROD_MAP.get(pin,["Адрес"])[0]), "at":point}
 			game.dinner.state.erase("chosen_street")
+	var invitation: Dictionary = game.cabin.meeting.marker()
+	if not invitation.is_empty():
+		return invitation
 	if region != null and region.lost != null:
 		var owner_marker := region.lost.owner_marker()
 		if not owner_marker.is_empty():
@@ -457,6 +465,8 @@ func _track_prop_counter() -> void:
 
 
 func prompt(id: String) -> String:
+	if id == game.cabin.meeting.KEY:
+		return game.cabin.meeting.prompt()
 	if id=="market_cart":
 		return "E   ·   Гонка в тележке"
 	if id == "ferris":
@@ -492,6 +502,8 @@ func _closed_club() -> bool:
 
 
 func interact(id: String) -> bool:
+	if id == game.cabin.meeting.KEY:
+		return game.cabin.meeting.meet()
 	if id.begins_with(StreetLife.PREFIX) and street_people != null:
 		return street_people.talk(id)
 	if not active:
@@ -530,7 +542,9 @@ func interact(id: String) -> bool:
 		"olya":
 			_club()
 		"dance":
-			if region != null:
+			if game.get("nights")!=null:
+				game.nights.floor_menu()
+			elif region != null:
 				region.leisure.karaoke()
 			else:
 				game.sound.venue_music()
@@ -667,6 +681,8 @@ func _debt(entry: Dictionary) -> void:
 
 
 func _meeting_label(place: String) -> String:
+	if place == "employer_brod":
+		return "Бродский авторемонт · проходная с 07:00 до 15:00"
 	if BUILDINGS.has(place):
 		return str(BUILDINGS[place])
 	if place in ["do_poluchki", "brod_dispatch"]:
@@ -917,6 +933,11 @@ func _club() -> void:
 	if campaign.progress.intro == "active" and not _promises().get("club") in ["guest","sponsor"]:
 		rows[2] = ["Предложить Оле сделку · 500 ₽",_club_pitch]
 		rows.push_front(rows.pop_at(2))
+	if game.get("nights")!=null:
+		for option:Array in rows:
+			if option[1]==_club_door and game.nights.paid():
+				option[0]="К сцене · есть браслет"
+		rows.insert(-1,["Программа вечера",game.nights.floor_menu])
 	if region != null and region.lost.state.can == "hero":
 		rows.insert(0, ["Показать Оле грушевую «Кошку»", region.lost.ask_olya])
 	if conflict.state.get("remembered_by", {}).has("olya"):
@@ -925,10 +946,18 @@ func _club() -> void:
 
 
 func _club_door() -> void:
+	if game.get("nights")!=null:
+		if game.nights._block(game.nights.CLUB):
+			return
+		if game.nights.paid():
+			game.nights.floor_menu()
+			return
 	if campaign.ledger.transfer("hero", "club", 300, "club_entry"):
 		if campaign.progress.intro=="active" and not _promises().has("club"):
 			_promises().club="paid"
 		game.sound.venue_music()
+		if game.get("nights")!=null:
+			game.nights.stamp()
 		game.hud.message("Оля надела браслет. Проходи к сцене.")
 	else:
 		game.hud.message("Вход стоит 300 ₽.")
@@ -1155,6 +1184,8 @@ func serial_credits(result: Dictionary) -> void:
 
 
 func _street_point(id: String) -> Vector3:
+	if id == game.cabin.meeting.ADDRESS and game.cabin.meeting.pin().is_finite():
+		return game.cabin.meeting.pin()
 	if id in BUILDINGS:
 		return rooms.door(id)
 	if id == "brod_night":
@@ -1224,9 +1255,12 @@ func city_map(wider:=false) -> void:
 	for id:String in OpenWorld.BROD_MAP:
 		var pos := _street_point(id)
 		var label := str(OpenWorld.BROD_MAP[id][0])
+		var invited: bool = id == game.cabin.meeting.ADDRESS and not game.cabin.meeting.title().is_empty()
+		if invited:
+			label = game.cabin.meeting.title()
 		var point := Vector2(pos.x,pos.z)
 		if pos.is_finite() and field.has_point(point):
-			pins.append({"id":id,"label":label,"at":point,"weight":OpenWorld.BROD_MAP[id][1]})
+			pins.append({"id":id,"label":label,"at":point,"weight":4 if invited else OpenWorld.BROD_MAP[id][1]})
 	var chosen := str(game.dinner.state.get("chosen_street",""))
 	var rows := [["Адреса рядом",_street_directory],["Садовая" if wider else "Въезды и переправы",city_map.bind(not wider)]]
 	if not chosen.is_empty() or (region!=null and region.state.has("brod_destination")):

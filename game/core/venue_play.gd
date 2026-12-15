@@ -258,6 +258,10 @@ func prompt(id: String) -> String:
 	return "E   ·   %s %s" % [status.name, "" if status.open else "· закрыто"]
 
 
+func _has_night_floor(id:String) -> bool:
+	return id in night_ids or CLUB_PROGRAMMES.has(id) or id=="leisure_bereg_sad_vinil"
+
+
 func panel(id: String) -> bool:
 	if not records.has(id):
 		return false
@@ -287,13 +291,13 @@ func panel(id: String) -> bool:
 		body += "\n" + feedback
 		feedback = ""
 	var owed:=schedule.ledger.credit.unpaid(id)
-	var same_party:bool=(id in night_ids or CLUB_PROGRAMMES.has(id)) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift)==_night_shift(id) and int(visit.get("entered_minute",0))+108>_minute()
+	var same_party:bool=_has_night_floor(id) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift)==_night_shift(id) and int(visit.get("entered_minute",0))+108>_minute()
 	if permit.is_empty() and not owed.is_empty() and not same_party:
 		return _turn_away(id,owed,status)
 	if permit.is_empty() and barred(id) and not same_party:
 		return _blacklist(id,status)
 	if not permit.is_empty():
-		if sessions.plans.has(id) or id in night_ids:
+		if sessions.plans.has(id) or _has_night_floor(id):
 			if sessions.inside(id):
 				_collect(id, permit)
 				return true
@@ -301,7 +305,7 @@ func panel(id: String) -> bool:
 			rows.append(["Войти пешком", game._close])
 		else:
 			rows.append(["Воспользоваться оплаченным входом", _collect.bind(id, permit)])
-	elif status.open and (id in night_ids or CLUB_PROGRAMMES.has(id)) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift) == _night_shift(id):
+	elif status.open and _has_night_floor(id) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift) == _night_shift(id):
 		return _night_service(id)
 	elif status.open:
 		rows.append(["Войти  ·  %d ₽" % int(offer.price), _buy.bind(id, int(offer.price))])
@@ -429,7 +433,7 @@ func _buy(venue_id: String, expected: int, defer_payment := false,pledge:=false,
 	district.friday.absolute_minute += 2.0
 	district.friday.advance(0.0)
 	game._save()
-	if (sessions.plans.has(venue_id) or venue_id in night_ids) and is_instance_valid(anchors):
+	if (sessions.plans.has(venue_id) or _has_night_floor(venue_id)) and is_instance_valid(anchors):
 		anchors.set_open(venue_id,true)
 		game._close()
 		game.hud.message("Билет на руках. Войди в дверь и нажми E в фойе.")
@@ -561,7 +565,7 @@ func _spread_stories(now: int) -> void:
 
 
 func _collect(id: String, permit: String) -> void:
-	if (sessions.plans.has(id) or id in night_ids) and not sessions.inside(id):
+	if (sessions.plans.has(id) or _has_night_floor(id)) and not sessions.inside(id):
 		return
 	var activity := schedule.collect(permit, _minute())
 	if activity.is_empty():
@@ -569,6 +573,8 @@ func _collect(id: String, permit: String) -> void:
 		return
 	var record: Dictionary = records[id]
 	own_venues[id].pending = ""
+	if district.state.get("map_venue","")==id:
+		district.state.erase("map_venue")
 	own_venues[id].completed += 1
 	own_venues[id].entered_minute=_minute()
 	own_venues[id].last = _minute()
@@ -583,7 +589,7 @@ func _collect(id: String, permit: String) -> void:
 	if sessions.plans.has(id):
 		sessions.start(id, permit, who)
 		return
-	if id in night_ids or CLUB_PROGRAMMES.has(id):
+	if _has_night_floor(id):
 		own_venues[id].night_shift = _night_shift(id)
 		own_venues[id].night_witness = who
 		_night_service(id)
@@ -635,8 +641,11 @@ func _night_service(id: String) -> bool:
 			rows.append(["%s · %d ₽" % [drink.name, drink.price], _night_drink.bind(id, item)])
 		if CLUB_PROGRAMMES.has(id) and not record.has("regulated_stock"):
 			rows.append(["Чай у бара · 90 ₽", _show_tea.bind(id)])
+	if game.get("nights")!=null:
+		game.nights.add_activities(rows,self,id,str(visit.get("night_witness","")))
 	rows.append(["Встать и выйти", game._close])
-	game._open("venue_activity", str(record.name), str(record.host_name), body, rows)
+	var host:Dictionary=district.friday.population.people.get(str(visit.get("night_witness","")),{})
+	game._open("venue_activity", str(record.name), str(record.get("host_name",host.get("name",record.host_role))), body, rows)
 	return true
 
 

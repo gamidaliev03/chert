@@ -22,8 +22,10 @@ static func frontage(index: int) -> Dictionary:
 	return {"door": door, "facing": facing, "yaw": 0.0 if north else PI}
 
 
-static func walks() -> Array[PackedVector2Array]:
-	var side := LANE_HALF - 1.4
+static func walks(for_crowd:=false) -> Array[PackedVector2Array]:
+	# The inner 2.05 m are ticket queues and access ramps. Leave room
+	# behind the queue for someone to walk past in the other direction.
+	var side := LANE_HALF - (3.02 if for_crowd else 1.80)
 	var avenue := road()
 	var start := avenue[2] - Vector2(2.0, 0.0)
 	var finish := avenue[3] - Vector2(8.0, 0.0)

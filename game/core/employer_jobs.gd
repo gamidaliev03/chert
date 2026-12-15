@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Rules := preload("res://sim/city_employment.gd")
+const Shop := preload("res://sim/unpaid/settlement.gd")
 const Reach := preload("res://core/interaction_reach.gd")
 const PREFIX := "employer_"
 var region
@@ -40,6 +41,8 @@ func update() -> void:
 		var town: String = board.get_meta("employer_town")
 		var opened := Rules.is_open(town,now)
 		var badge := "ПРИЁМ ИДЁТ" if opened else "СМЕНА ЗАКРЫТА"
+		if town == "brod" and not opened and Shop.shop_open(now):
+			badge = "ДЕЖУРНЫЙ РЕМОНТ"
 		if opened and int(rules.state.completed.get(town,-1)) == floori(float(now)/1440.0):
 			badge = "НАРЯД ПРИНЯТ"
 		if board.text != badge:
@@ -49,7 +52,7 @@ func update() -> void:
 	if story.room.is_empty() and not region.in_transit():
 		for town: String in Rules.DATA:
 			var at: Vector3 = region.regions.site(PREFIX+town+"_staff")
-			if at.is_finite() and at.distance_squared_to(game.player.position) <= 46.0*46.0 and Rules.is_open(town,now):
+			if at.is_finite() and at.distance_squared_to(game.player.position) <= 46.0*46.0 and (Rules.is_open(town,now) or (town == "brod" and Shop.shop_open(now))):
 				near_town = town
 				break
 	if near_town != worker_town:
@@ -214,6 +217,12 @@ func interact(key: String) -> bool:
 	if not Rules.is_open(town,now):
 		title = "Табличка на проходной"
 		line = "Сегодня в это время поручения не выдают. " + Rules.hours(town)
+		if town == "brod" and Shop.shop_open(now):
+			title = worker_name + " · дежурная приёмка"
+			line = "«Цех отдыхает. Я до трёх, ключи давай сюда. За нарядом в понедельник»."
+			options.push_front(["Покупка и ремонт машин",game.motor_pool.panel.bind(game)])
+		elif town == "brod":
+			line += " Ремонт каждый день с 07:00 до 15:00."
 	elif int(rules.state.completed.get(town,-1)) == floori(float(now)/1440.0):
 		line = "Уже рассчитались. Следующее поручение в другую смену."
 	elif not order.is_empty() and order.town != town:

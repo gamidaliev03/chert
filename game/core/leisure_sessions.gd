@@ -77,6 +77,10 @@ func start(id: String, ticket: String, staff: String) -> void:
 	var old: Dictionary=state.records.get(id,{})
 	if not old.is_empty():
 		body+="\nС прошлого раза: "+str(old.last_line)
+	if game.get("nights")!=null:
+		var exit_option:Array=rows.pop_back()
+		game.nights.add_activities(rows,venues,id,staff)
+		rows.append(exit_option)
 	game._open("venue_activity",str(venues.records[id].name),str(plan.title),body,rows)
 	update()
 	game._save()

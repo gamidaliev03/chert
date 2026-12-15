@@ -54,25 +54,25 @@ static func sadovaya(b: Kit,parent: Node3D,paint: Material) -> void:
 	_guide(b,parent,paint,Vector3(3.918,0.,208.292),-PI*.5,[
 		["ПОДСТАНЦИЯ",-1,RED],["РЫНОК",-1,GREEN],["ЯРМАРКА",1,WARM]])
 	_guide(b,parent,paint,Vector3(3.918,0.,199.4),.0,[
-		["САМОКАТЫ",1,GREEN],["АВТОБУС",0,BLUE]])
+		["САМОКАТЫ",1,GREEN],["АВТОБУС",0,BLUE,"САДОВАЯ, 12"]])
 	_guide(b,parent,paint,Vector3(3.918,0.,148.84),.0,[
-		["ПОДСТАНЦИЯ",-1,RED],["ЛОМБАРД",-1,WARM],["ЭЛЕКТРИЧКА",0,BLUE]])
+		["ПОДСТАНЦИЯ",-1,RED],["ЛОМБАРД",-1,WARM],["ЭЛЕКТРИЧКА",0,BLUE,"САДОВАЯ, 12"]])
 	_guide(b,parent,paint,Vector3(3.918,0.,120.944),PI,[
-		["ЭЛЕКТРИЧКА",-1,BLUE],["ПОДСТАНЦИЯ",0,RED]])
+		["ЭЛЕКТРИЧКА",-1,BLUE],["ПОДСТАНЦИЯ",0,RED,"ПОЛНОЧЬ"]])
 	_guide(b,parent,paint,Vector3(3.918,0.,86.813),.0,[
-		["ПОЛНОЧЬ",-1,GREEN],["РЫНОК",0,WARM]])
+		["ПОЛНОЧЬ",-1,GREEN],["РЫНОК",0,WARM,"ПОДСТАНЦИЯ"]])
 	_guide(b,parent,paint,Vector3(3.918,0.,64.477),.0,[
-		["ТАКСИ",1,BLUE],["ПРОДУКТЫ",-1,GREEN],["АВТОСТАНЦИЯ",0,BLUE]])
+		["ТАКСИ",1,BLUE],["ПРОДУКТЫ",-1,GREEN],["АВТОСТАНЦИЯ",0,BLUE,"ПЛАТФОРМА"]])
 	_guide(b,parent,paint,Vector3(3.26,0.,19.98),.0,[
-		["К РЕКЕ",0,GREEN]])
+		["К РЕКЕ",0,GREEN,"АВТОСТАНЦИЯ"]])
 	_guide(b,parent,paint,Vector3(18.817,0.,127.32),-PI*.5,[
-		["ЭЛЕКТРИЧКА",0,BLUE],["ТОРГОВЫЙ ЦЕНТР",2,GREEN]])
+		["ЭЛЕКТРИЧКА",0,BLUE,"САДОВАЯ"],["ТОРГОВЫЙ ЦЕНТР",2,GREEN,"ДОМ БЫТА"]])
 	_guide(b,parent,paint,Vector3(17.842,0.,99.192),.0,[
-		["УЧАСТОК",1,RED],["РЫНОК",0,GREEN]])
+		["УЧАСТОК",1,RED],["РЫНОК",0,GREEN,"ПЛАТФОРМА"]])
 	_guide(b,parent,paint,Vector3(17.953,0.,89.38),PI,[
-		["УЧАСТОК",-1,RED],["ПЛАТФОРМА",0,BLUE]])
+		["УЧАСТОК",-1,RED],["ПЛАТФОРМА",0,BLUE,"РЫНОК"]])
 	_guide(b,parent,paint,Vector3(17.927,0.,218.9),PI,[
-		["ЯРМАРКА",0,WARM],["ПАСТБИЩЕ",0,GREEN]])
+		["ЯРМАРКА",0,WARM,"АВТОБУС"],["ПАСТБИЩЕ",0,GREEN,"ЦЕНТР"]])
 	bus(b,parent,paint,Vector3(3.376,0.,37.457),"АВТОСТАНЦИЯ",.0)
 	bus(b,parent,paint,Vector3(18.403,0.,165.913),"САДОВАЯ",-.581)
 	bus(b,parent,paint,Vector3(15.076,.0,56.898),"РЫНОК",.0)
@@ -100,23 +100,23 @@ static func _guide(support: Kit,host: Node3D,paint: Material,at: Vector3,yaw: fl
 		var side: int = data[1]
 		var right := 1 if side>0 else -1
 		for face: int in [-1,1]:
-			if face<0 and abs(side)!=1:
+			var rear:=face<0 and absi(side)!=1
+			if rear and data.size()<4:
+				b.box(Vector3(x,y,-.081),Vector3(2.92,.319,.021),Kit.METAL,FRAME)
 				continue
-			var text := str(data[0])
+			var text := str(data[3] if rear else data[0])
 			var h := minf(.181,2.276/maxf(1.,.935*text.length()))
 			var place := Vector3(x-right*.138,y+.008,face*.084)
 			var label := b.sign_text(parent,place,text,h,PAPER,.0 if face>0 else PI)
 			label.visibility_range_end=41.
 			var center := Vector3(x+1.266*right,y,.081*face)
-			var direction := Vector3.UP if side==0 else Vector3.RIGHT*signi(side)
-			if abs(side)==2:
+			var direction := Vector3.UP if side==0 or rear else Vector3.RIGHT*signi(side)
+			if abs(side)==2 and not rear:
 				direction = (direction+Vector3.UP).normalized()
 			var n := direction.cross(Vector3.BACK)
 			b.beam(center-direction*.096,center+direction*.093,.032,PAPER)
 			for wing: int in [-1,1]:
 				b.beam(center+direction*.117,center+n*.082*wing,.031,PAPER)
-		if abs(side)!=1:
-			b.box(Vector3(x,y,-.081),Vector3(2.92,.319,.021),Kit.METAL,FRAME)
 	b.box(Vector3(.0,cap-.046,.0),Vector3(3.08,.091,.217),Kit.METAL,FRAME)
 	b.box(Vector3(.0,cap-.099,.088),Vector3(2.849,.026,.044),Kit.BULB,GOLD)
 	b.finish(parent,paint)

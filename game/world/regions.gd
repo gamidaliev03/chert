@@ -785,12 +785,12 @@ func _design_routes() -> void:
 	var night_road := KunisNight.road()
 	_link("", "", night_road, 9.0, "road")
 	for walk in KunisNight.walks():
-		_link("", "", walk, 2.4, "pavement")
+		_link("", "", walk, 3.5, "pavement")
 	for offset: Vector2 in [Vector2(-8, -22), Vector2(4, -20), Vector2(24, -23), Vector2(36, 23),
 			Vector2(49, -23), Vector2(60, 27), Vector2(74, -21), Vector2(87, 15), Vector2(95, -10)]:
 		_stamp("brod_edge_tree", night_road[2] + offset, {"index": int(offset.x)})
 	var waypoint := Vector2(night_road[2])
-	_stamp("notice", waypoint + Vector2(-2, 4.7), {"name": "ВЕЧЕРНИЙ КВАРТАЛ"})
+	_stamp("notice", waypoint + Vector2(-3.25, 4.7), {"name": "ВЕЧЕРНИЙ КВАРТАЛ"})
 	_sites["kunis_night"] = _surface_point(waypoint)
 
 

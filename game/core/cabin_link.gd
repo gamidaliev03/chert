@@ -1,9 +1,11 @@
 extends RefCounted
 ## A single transition for municipal tickets and the optional city shuttle.
+const Meeting:=preload("res://core/minibus/appointment.gd")
 const Fare:=preload("res://sim/minibus/fare.gd")
 const Blocks:=preload("res://sim/blocks.gd")
 const DRIVER:="driver_kostya"
 var game
+var meeting:Meeting
 var _quote:Fare
 var _token:=0
 var _stop:=""
@@ -13,9 +15,11 @@ var _serial:=""
 
 func _init(owner)->void:
 	game=owner
+	meeting=Meeting.new(owner)
 
 
 func reset()->void:
+	meeting.hangup()
 	_quote=null
 	_token+=1
 	_stop=""
@@ -30,7 +34,7 @@ func _history()->Dictionary:
 func report()->Dictionary:
 	var h:=_history()
 	return {"count":int(h.get("runs",0)),"latest":h.get("latest",{}),"next":h.get("invitation",{}),
-		"pending":h.has("court"),"aboard":_quote!=null,"to":_stop}
+		"square":meeting.report(),"pending":h.has("court"),"aboard":_quote!=null,"to":_stop}
 
 
 func blocker()->String:
@@ -43,7 +47,7 @@ func blocker()->String:
 		return "Костя не вышел на линию. Можно ехать напрямую."
 	if not game.dinner.state.get("taxi_calls",{}).get("order",{}).is_empty():
 		return "Костя на вызове такси."
-	if game.porch.carried() or game.porch.busy() or game.player.carrying_set:
+	if game.porch.carried() or game.porch.busy() or game.player.carrying_set or (game.get("nights")!=null and game.nights.walk.active()):
 		return "В салон с такой ношей не пустят."
 	if life.region!=null:
 		var w=life.region
@@ -55,6 +59,7 @@ func blocker()->String:
 func _busy()->Dictionary:
 	var life=game.friday
 	var busy:={}
+	meeting.reserve(busy)
 	if is_instance_valid(life.street_people):
 		for who in life.street_people.actors:
 			busy[who]=true
@@ -160,15 +165,16 @@ func _done(r:Dictionary,token:int)->void:
 		var line:="Рейс №%s   ·   %s"%[receipt.route,"На месте" if gain==0 else "+%d ₽"%gain]
 		if receipt.trouble:
 			line+="   ·   Запомнили"
-		elif not r.invitation.is_empty():
-			line+="   ·   "+{"concert":"Билет на концерт","tea":"Талон на чай","rematch":"Пропуск на реванш"}[r.invitation.kind]
+		if not r.invitation.is_empty() and not meeting.card().is_empty():
+			line+="   ·   "+meeting.title()+("   ·   №9" if game.hud.touch else "   ·   H → 9")
 		game.hud.message(line)
 		game.sound.cue("earn" if gain>0 else "latch",-15.)
 	advance()
 	game._save()
 
 
-func advance()->void:
+func advance(delta:=.0)->void:
+	meeting.update(delta)
 	if not _history().has("court") or game.mode!="play" or game.road.live():
 		return
 	var life=game.friday

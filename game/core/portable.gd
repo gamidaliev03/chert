@@ -125,6 +125,8 @@ static func _shape(data:Dictionary) -> bool:
 		return false
 	if not preload("res://sim/minibus/fare.gd").valid(food.get("infamy",{}).get("story",{}).get("seats",{})):
 		return false
+	if not preload("res://sim/unpaid/settlement.gd").valid(food):
+		return false
 	if not preload("res://sim/yard_day.gd").valid(food.get("infamy",{}).get("story",{}).get("wire",{})):
 		return false
 	if not preload("res://sim/street_witnesses.gd").valid(food.get("street_witnesses",{})):

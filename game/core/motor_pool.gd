@@ -3,7 +3,7 @@ extends RefCounted
 const Friends:=preload("res://vehicles/friends/catalog.gd")
 const Car := preload("res://core/car.gd")
 const Ledger := preload("res://sim/ledger.gd")
-const HOURS := preload("res://sim/city_employment.gd")
+const HOURS := preload("res://sim/unpaid/settlement.gd")
 # Park facing along the kerb. Driving off used to cut directly across
 # both streams of pedestrians on the pavement.
 const YARD:=Vector3(3.06,.055,203.32)
@@ -152,7 +152,7 @@ func impact(game, speed: float) -> String:
 		var contract := Ledger.new(game.dinner.state).issue("brod_dispatch","hero","tab",charge,minute,{"site":"brod_dispatch"})
 		if not contract.is_empty():
 			game.friday.phone.advance(minute)
-			line += " Диспетчерская выставила счёт на %d ₽." % charge
+			line += " Штраф за служебную машину %d ₽. Сам ремонт отдельно." % charge
 	return line
 
 func _parked(game, stand: Vector3) -> String:
@@ -170,10 +170,13 @@ func _parked(game, stand: Vector3) -> String:
 
 func _at_counter(game) -> bool:
 	var world = game.friday.region
-	return world != null and not game.driving and world.employer_jobs.nearest()=="employer_brod" and HOURS.is_open("brod",int(game.friday.absolute_minute))
+	return world != null and not game.driving and world.employer_jobs.nearest()=="employer_brod" and HOURS.shop_open(int(game.friday.absolute_minute))
 
 func panel(game, note := "") -> void:
 	if not _at_counter(game):
+		return
+	var counter = game.episodes.scenes.unpaid
+	if counter.refused("garage"):
 		return
 	var stand: Vector3 = game.friday.region.regions.site("employer_brod")
 	var id := _parked(game,stand)
@@ -183,18 +186,27 @@ func panel(game, note := "") -> void:
 		var record := condition(game,id)
 		var damage := int(record.get("damage",0))
 		body = "%s · кузов %d%%. %s" % [str(Friends.DRIVERS[id][2] if Friends.DRIVERS.has(id) else NAMES[id]).capitalize(),100-damage,"Тормоза усилены." if record.get("brakes",false) else "Штатные тормоза."]
+		if id == "ambulance" and damage > 0:
+			body += " Штраф диспетчерской в стоимость ремонта не входит."
 		if damage>0:
 			var cost:int=game.infamy.garage_bill(id) if Friends.DRIVERS.has(id) else -1
 			options.append([("Кузов · оплачено" if cost==0 else ("Выправить кузов · %d ₽" % (cost if cost>0 else damage*28+180))),service.bind(game,id,"repair")])
+			if cost != 0 and counter.available("garage"):
+				options.append(["Выправить и сбежать · долг %d ₽" % (cost if cost>0 else damage*28+180), service.bind(game,id,"repair",true)])
 		if not record.get("brakes",false) and id=="private":
 			options.append(["Установить колодки «Спуск» · %d ₽" % BRAKES,service.bind(game,id,"brakes")])
+			if counter.available("garage"):
+				options.append(["Поставить колодки и сбежать · долг %d ₽" % BRAKES, service.bind(game,id,"brakes",true)])
 	if not game.dinner.state.get("owns_sputnik",false):
 		options.append(["Купить синий «Спутник» · %d ₽" % PRICE,service.bind(game,"private","buy")])
 	options.append(["Вернуться во двор",game._close])
 	game._open("motor_shop","БРОДСКИЙ АВТОРЕМОНТ","У ворот мастера",body + ("\n"+note if not note.is_empty() else ""),options)
 
-func service(game,id: String,action: String) -> void:
+func service(game,id: String,action: String, run := false) -> void:
 	if not _at_counter(game):
+		return
+	var counter = game.episodes.scenes.unpaid
+	if counter.refused("garage") or (run and (action == "buy" or not counter.available("garage"))):
 		return
 	var record := condition(game,id)
 	var ledger := Ledger.new(game.dinner.state)
@@ -215,7 +227,16 @@ func service(game,id: String,action: String) -> void:
 		return
 	var invoice:int=game.infamy.garage_bill(id) if action=="repair" and Friends.DRIVERS.has(id) else -1
 	var settled:=false
-	if invoice>=0:
+	if run:
+		if invoice == 0:
+			return
+		var bill: String = game.infamy.car(id).bill if invoice > 0 else ""
+		var order: String = counter.work(id, action, invoice if invoice > 0 else cost, bill)
+		if order.is_empty():
+			return
+		record.erase("last_receipt")
+		record.work_order = order
+	elif invoice>=0:
 		cost=invoice
 		var vehicle:Dictionary=game.infamy.car(id)
 		settled=cost==0 or ledger.repay(vehicle.bill,"hero",cost,int(game.friday.absolute_minute))==cost
@@ -226,7 +247,7 @@ func service(game,id: String,action: String) -> void:
 			game.infamy.repair("scratch/"+id)
 	else:
 		settled=ledger.transfer("hero","brod_garage",cost,"garage_"+action)
-	if not settled:
+	if not run and not settled:
 		panel(game,"Мастер вернул терминал. На счёте не хватает денег.")
 		return
 	match action:
@@ -234,6 +255,13 @@ func service(game,id: String,action: String) -> void:
 		"repair": record.damage=0
 		"brakes": record.brakes=true
 	vehicles[id].set_condition(record.get("damage",0),record.get("brakes",false))
+	if run:
+		counter.begin()
+		return
+	if cost == 0:
+		game._save()
+		panel(game,"Счёт уже погашен. Кузов выправлен, второй раз платить не надо.")
+		return
 	record.last_receipt={"service":action,"paid":cost,"minute":int(game.friday.absolute_minute)}
 	game.sound.effect("terminal")
 	game._save()

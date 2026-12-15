@@ -61,6 +61,8 @@ func reason() -> String:
 		return "Эта остановка работает в режиме истории."
 	if game.driving or game.visit_was_inside or not life.room in ["","home","office","club"]:
 		return "Сначала выйди на улицу."
+	if game.get("nights")!=null and game.nights.walk.active():
+		return "С подносом только пешком."
 	if game.player.seated or not game.player.visible:
 		return "Сначала встань со своего места."
 	if game.street_games.gates():
@@ -132,6 +134,9 @@ func menu(which:=0) -> void:
 		cabin=false
 	if not game.friday.active:
 		return
+	if game.mode=="play" and game.get("nights")!=null and game.nights.walk.active():
+		game.nights.walk.leave_prompt()
+		return
 	var blocker:=reason()
 	if not blocker.is_empty():
 		if game.mode=="modal":
@@ -146,6 +151,9 @@ func menu(which:=0) -> void:
 	var story:=""
 	if page==0:
 		offer=LOCAL.duplicate()
+		var invitation:String=game.cabin.meeting.title()
+		if invitation!="":
+			offer.quay=["Заречье   ·   "+invitation,LOCAL.quay[1],LOCAL.quay[2]]
 		story=_priority()
 		ids=LOCAL.keys()
 		if story!="":
@@ -261,6 +269,9 @@ func toggle() -> void:
 func input(event:InputEvent) -> bool:
 	if game.mode!="modal" or game.panel!="city_link" or event.is_echo():
 		return false
+	if event is InputEventKey and event.pressed and event.physical_keycode==KEY_N:
+		game.nights.poster.open()
+		return true
 	if event is InputEventKey and event.pressed and event.physical_keycode==KEY_B:
 		toggle()
 		return true
@@ -281,10 +292,10 @@ func input(event:InputEvent) -> bool:
 	return false
 
 
-func travel_minutes(to:Vector3) -> int:
+func travel_minutes(to:Vector3,with_passengers:=true) -> int:
 	var dist:float=game._flat_distance(_here(),to)
 	if dist<600.:
-		return clampi(ceili(dist/41.)+2,3,15) if cabin and dist>=10. else 0
+		return clampi(ceili(dist/41.)+2,3,15) if with_passengers and cabin and dist>=10. else 0
 	return ceili(dist/156.)+3
 
 
@@ -342,6 +353,9 @@ func go(id:String,ride_time:=-1) -> void:
 		return
 	var heading:float=stop[2]
 	terrain.follow(at,true)
+	var hall:bool=life.region!=null and life.region.venues.records.has(id)
+	if hall:
+		life.region.venues.anchors.follow(at)
 	var place:=Vector3.INF
 	if id=="next":
 		# Stop outside the interaction cylinder and face the requested person.
@@ -360,6 +374,8 @@ func go(id:String,ride_time:=-1) -> void:
 		place=_landing(terrain,at)
 	if not place.is_finite():
 		terrain.follow(from if life.room=="" else _here(),true)
+		if hall:
+			life.region.venues.anchors.follow(_here())
 		game._close()
 		game.hud.message("Здесь нет места для высадки. Выбери соседнюю улицу.")
 		return
@@ -383,6 +399,8 @@ func go(id:String,ride_time:=-1) -> void:
 	game.dinner.state.erase("chosen_street")
 	if life.region!=null:
 		life.region.state.erase("brod_destination")
+		if hall:
+			life.region.state.map_venue=id
 	if not life.room.is_empty():
 		life.rooms.open(life.room,true)
 	life.room=""
@@ -415,7 +433,7 @@ func go(id:String,ride_time:=-1) -> void:
 			"office":"Подстанция. Начальник ждёт в кабинете.",
 			"wheel":"Дядя Сева продаёт билеты на один круг.",
 			"club":"У Оли всегда есть пять минут и пятьсот рублей.",
-			"quay":"Часовая площадь. Сзади смотровая. Направо спуск к мосту.",
+			"quay":game.cabin.meeting.arrival() if id=="quay" and not game.cabin.meeting.card().is_empty() else "Часовая площадь. Сзади смотровая. Направо спуск к мосту.",
 			"next":"На месте. "+str(stop[0]).trim_prefix("По делу   ·   "),
 			"station":"За рестораном начинается набережная.",
 			"home":"Мама дома. Салат тоже."

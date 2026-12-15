@@ -357,6 +357,9 @@ func crash(id:String,driver:String,old:int,wear:int,seen:Array=[]) -> int:
 	var bill:=str(vehicle.get("bill",""))
 	var active:Dictionary=state.contracts.get(bill,{})
 	var current:bool=not active.is_empty() and active.get("kind")=="repair" and active.lender==driver and active.borrower=="hero" and active.get("car")==id and active.closed==""
+	# A repaired car can be scratched again before its first bill is paid.
+	# Keep the completed work order separate from the new damage.
+	current=current and not active.has("walkout")
 	var amount:=int(VALUES[id])*(wear-old)+(0 if current else 950)
 	if current:
 		active.principal+=amount

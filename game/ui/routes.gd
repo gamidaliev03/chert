@@ -76,6 +76,8 @@ func _gui_input(event:InputEvent) -> void:
 				accept_event()
 				if index==3:
 					link.toggle()
+				elif index==4:
+					link.game.nights.poster.open()
 				else:
 					link.menu(index)
 			return
@@ -209,7 +211,14 @@ func _draw() -> void:
 		if picked.at.is_finite():
 			var metres:=roundi(hero.distance_to(picked.at))
 			hint+=("   ·   %.1f км"%(metres/1000.)) if metres>=1000 else ("   ·   %d м"%metres)
-	_mark(Vector2(size.x*.5,size.y-31),hint,18,MINT,heavy)
+	var poster:=Rect2(size.x-minf(132.,size.x*.36)-4.,size.y-56.,minf(132.,size.x*.36),48.)
+	tabs.append(poster)
+	var limit:=poster.position.x-9.
+	var scale:=clampi(floori(18.*limit/maxf(heavy.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x,1.)),12,18)
+	draw_string(heavy,Vector2(3.,size.y-31.+scale*.34),hint,HORIZONTAL_ALIGNMENT_CENTER,limit,scale,MINT)
+	var label:="АФИША" if link.game.hud.touch else "N  АФИША"
+	draw_rect(poster,Color("#b94946"))
+	_mark(poster.get_center(),label,clampi(floori(poster.size.x/6.4),10,17),CREAM,heavy)
 
 
 func _city(field:Rect2) -> void:

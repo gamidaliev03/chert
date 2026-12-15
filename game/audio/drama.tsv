@@ -281,3 +281,28 @@ dare_pass_peace	eugene	1.03		И фрукты целы, и народ довол�
 dare_wake_start	eugene	1.09		Чем тише подъезд, тем громче я стучусь.
 dare_wake_bad	eugene	1.11		А что они днём спят?
 dare_wake_peace	eugene	1.11		Ладно. Полку прибьём в другой раз.
+minibus_tea_m	eugene	1.04		От самовара до стола! Смотри, лимонад с характером!
+minibus_tea_f	kseniya	1.02		От самовара до стола! Смотри, лимонад с характером!
+minibus_keys_m	eugene	1.01		Я на гармошке, ты по бутылкам. Давай вместе!
+minibus_keys_f	kseniya	1.03		Я на гармошке, ты по бутылкам. Давай вместе!
+minibus_ring_m	eugene	1.02		Подушку в руки! Кто за черту, тот проиграл!
+minibus_ring_f	kseniya	1.02		Подушку в руки! Кто за черту, тот проиграл!
+minibus_bow_m	eugene	1.03		Теперь про нас весь двор узнает!
+minibus_bow_f	kseniya	1.03		Теперь про нас весь двор узнает!
+cabinet_welcome	kseniya	1.04		Тём, у тебя там опять переезд?
+cabinet_still	kseniya	1.02		Потише, я за этот сервант полгода платила!
+cabinet_watch	kseniya	1.01		Пригляжу до завтра. А ты хоть раз вернись вовремя.
+cabinet_tidy	kseniya	1.02		Давай сюда. Я салфетку постелила.
+cabinet_loan	kseniya	1.02		Сначала с нашим кредитом разберись. Мне уже звонили.
+cabinet_promise	kseniya	1.04		Как с кастрюлей? Опять Лёха за тебя придёт?
+cabinet_earrings	kseniya	1.02		Мои серьги помнишь? Я пока тоже помню.
+cabinet_cups	kseniya	1.03		Поможешь с чашками? Слева направо, как у меня на фото.
+cabinet_warm	kseniya	1.02		Спасибо, сынок. Знаешь, я одна долго бы возилась.
+cabinet_tv	kseniya	1.03		И чей это телевизор? В глаза мне посмотри.
+cabinet_door	kseniya	1.02		Тёма, к нам участковый.
+cabinet_pop	kseniya	1.02		Бумажки потом сам с ковра собираешь!
+cabinet_lavrin	eugene	1.02		Здравствуйте, Зуев. Соседи опять про вас рассказывают.
+cabinet_mail	eugene	1.04		Ох, рассыпал! Лови открытки, пока они в чай не упали.
+cabinet_done	eugene	1.02		Все четыре. Спасибо. Но обещания твои я записал.
+cabinet_lost	eugene	1.01		Открытки в чае, хозяйка в слезах. Запишу и это.
+cabinet_noise	eugene	1.02		Ладно, хватит концертов. Увидимся во дворе.

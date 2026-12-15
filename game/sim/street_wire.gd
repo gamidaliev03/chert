@@ -155,6 +155,10 @@ func reaction(id: String, area: String, woman: bool) -> Dictionary:
 		var kind := str(note.event.kind)
 		var personal: bool = note.type=="personal"
 		var phrase := str(ECHO.get(kind,"Я помню, что ты натворил." if personal else "Это про тебя у нас говорят!"))
+		if note.event.get("service") == "taxi":
+			phrase = "С тебя ещё за прошлую поездку!" if personal else "Костик теперь деньги берёт до посадки."
+		elif note.event.get("service") in ["repair", "brakes"]:
+			phrase = "У меня твой заказ до сих пор открыт!" if personal else "За работу тоже платить надо, Тёма."
 		return {"line":phrase,"voice":"","action":"protest" if personal else ("suspect" if n%2 else "warn"),"why":note.type,"source":note.from}
 	var trip:Dictionary=_story().get("seats",{}).get("people",{}).get(id,{})
 	var task:=str(trip.get("kind",""))

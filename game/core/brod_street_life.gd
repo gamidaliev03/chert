@@ -380,7 +380,7 @@ func _walkways(town: String) -> Dictionary:
 	if town.is_empty():
 		return paths
 	if town == "bereg_night":
-		var walks := KunisNight.walks()
+		var walks := KunisNight.walks(true)
 		_bake(paths, 0, "городской набережной", "касс вечернего квартала", Array(walks[0]))
 		_bake(paths, 1, "проулка у винной", "пирса", Array(walks[1]))
 		return paths

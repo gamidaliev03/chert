@@ -54,7 +54,7 @@ func reset(game) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _game == null or _game.mode != "play":
+	if _game == null or _game.mode not in ["play","unpaid"]:
 		return
 	var story = _game.friday
 	var landscape = story.region.regions if story.region != null else story.landscape

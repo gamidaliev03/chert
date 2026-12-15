@@ -52,7 +52,7 @@ const boot = document.getElementById("boot");
 const prefsPath = location.pathname.replace(/\/builds\/[^/]+\/index\.html$/, "/").replace(/(?:\/index\.html|\/)$/, "");
 const playFlags = new URLSearchParams(location.search);
 const quickSlot = playFlags.get("yard")==="1";
-const savePath = prefsPath + (quickSlot ? (playFlags.get("rain")==="1" ? ":rain" : ":yard") : "");
+const savePath = prefsPath + (quickSlot ? (playFlags.get("rain")==="1" ? ":rain" : (playFlags.get("eve")==="1" ? ":eve" : ":yard")) : "");
 const slotReads = new Map();
 window.chertStorage = {
   scope:savePath,

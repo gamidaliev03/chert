@@ -95,6 +95,8 @@ func panel(stop_id: String) -> bool:
 		rows.append(["Сдать билет" + (" · вернуть %d ₽" % refund if refund > 0 else ""), _cancel.bind(stop_id)])
 	if world.friday.has_method("drink_water"):
 		rows.append(["Дорожный буфет  ·  вода и еда", _buffet.bind(stop_id, "")])
+	if world.get("taxi") != null and world.taxi.STOPS.has(stop_id):
+		rows.append(["Такси Костика  ·  %d ₽" % world.taxi.Calls.FARE, world.taxi.panel])
 	rows.append(["Отойти", game._close])
 	var kicker := "ЭЛЕКТРИЧКА" if stop_id.ends_with("_rail_station") else "РАСПИСАНИЕ"
 	game._open("regional_travel", kicker, _label(stop_id), body, rows)

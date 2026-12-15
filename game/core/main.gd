@@ -13,6 +13,7 @@ var porch:=preload("res://core/porch_play.gd").new(self)
 var road:=preload("res://core/road_guard.gd").new(self)
 var patrol:=preload("res://core/collection_patrol.gd").new(self)
 var cabin:=preload("res://core/cabin_link.gd").new(self)
+var nights:=preload("res://core/night_round.gd").new(self)
 var trips:=preload("res://core/city_link.gd").new(self)
 const Clock := preload("res://sim/world_clock.gd")
 const WorldWeather := preload("res://sim/world_weather.gd")
@@ -235,6 +236,8 @@ func _physics_process(delta: float) -> void:
 		if mode!="play" or street_games.current=="wait":
 			return
 	_read_view(delta)
+	if nights.walk.active() and (driving or (friday.region!=null and (friday.region.in_transit() or friday.region.rotor.riding()))):
+		nights.walk._finish("Сошёл с пешеходного маршрута")
 	if friday.region != null and friday.region.rotor.riding():
 		friday.region.rotor.step(delta)
 		_refresh_context()
@@ -281,6 +284,8 @@ func _physics_process(delta: float) -> void:
 		road.step(delta)
 		if mode=="play":
 			porch.step(delta)
+		if mode=="play" and nights.walk.active():
+			nights.walk.step(delta)
 		if not road.live() and mode=="play":
 			patrol.step(delta)
 		if mode!="play":
@@ -504,6 +509,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					friday._continue_week()
 				else:
 					_show_title()
+			elif panel=="cake_delivery":
+				nights.walk.accept()
 			elif panel=="city_gate":
 				trips.back_inside()
 			elif panel == "reputation_final":
@@ -636,6 +643,8 @@ func _launch(continue_save:bool,campaign_mode:bool) -> void:
 				player.pitch=-.24
 				if OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('rain')==='1'")):
 					porch.rain_start()
+				elif OS.has_feature("web") and bool(JavaScriptBridge.eval("new URLSearchParams(location.search).get('eve')==='1'")):
+					nights.poster.saturday()
 				reset_camera=true
 				safe_feet=player.position
 				_close()
@@ -697,6 +706,7 @@ func _reset_feel() -> void:
 	porch.reset()
 	keys.reset()
 	cabin.reset()
+	nights.reset()
 	trips.reset()
 	scooter.drop(self)
 	scooter=preload("res://core/street_cart.gd").new()
@@ -839,6 +849,10 @@ func _resume() -> void:
 			friday.intro_failure()
 		elif friday.campaign.progress.ending == "reputation":
 			friday.show_reputation_result()
+		elif friday.region != null:
+			episodes.scenes.unpaid.resume()
+		if mode=="play":
+			nights.walk.resume_receipt()
 
 
 func _vector(data: Array) -> Vector3:
@@ -848,6 +862,10 @@ func _vector(data: Array) -> Vector3:
 
 
 func _save() -> void:
+	if episodes.key == "unpaid":
+		# A neighbourhood autosave must not overwrite the checkout with a
+		# half-open door or a player midair. The outcome saves immediately.
+		return
 	save_tick = 0.0
 	saved = {
 		"dinner": dinner.state, "hero": [player.position.x, player.position.y, player.position.z],
@@ -986,6 +1004,11 @@ func _follow_camera(delta: float) -> void:
 		shoulder = .30
 		pitch -= .045
 		yaw = lerp_angle(scooter.yaw,yaw,.68)
+	elif nights.walk.active() and outside:
+		aim += Vector3(.47,-.12,-.41).rotated(Vector3.UP,yaw)
+		pitch=clampf(pitch-.118,-.8,.08)
+		shoulder=1.06
+		length=3.34*camera_distance
 	elif player.seated:
 		aim = SEAT + Vector3(0.58, 0.97, -0.20)
 		yaw = -0.18
@@ -1606,6 +1629,8 @@ func _update_props() -> void:
 			item = friday.region.get("serial").prop()
 		if friday.conflict != null and friday.conflict.active():
 			item = {"stage_pop": "stage_popper", "stage_bar": "stage_bar"}.get(friday.conflict.state.active.get("last_action", ""), "")
+		if nights.walk.active():
+			item="cake"
 		var load_prop:=porch.prop()
 		if not load_prop.is_empty():
 			item=load_prop
@@ -2049,6 +2074,8 @@ func switch_pin(next := "") -> void:
 
 
 func _objective() -> String:
+	if nights.walk.active():
+		return nights.walk.text()
 	if street_games.active():
 		return street_games.objective()
 	if dares.guiding():
@@ -2093,6 +2120,8 @@ func _update_marker() -> void:
 		var task:=dares.marker()
 		if not task.is_empty():
 			prologue=task
+	if nights.walk.active():
+		prologue=nights.walk.guide()
 	if street_games.active() and not street_games.guide().is_empty():
 		prologue=street_games.guide()
 	if not prologue.is_empty() and not visit_was_inside:
@@ -2247,7 +2276,7 @@ func _publish_qa() -> void:
 	var terrain = friday.region.regions if friday.region != null else friday.landscape
 	var snapshot := JSON.stringify({
 		"cut":intro.report(),"voice_line":sound.line_id,"album":album.report(), "wheel":{"t":wheel.elapsed,"high":wheel.high,"view":wheel.view,"state":dinner.state.get("observation",{})},
-		"book":blackbook.info() if blackbook else {}, "road":road.report(),"porch":porch.report(),"patrol":patrol.report(),"episode":episodes.report(),
+		"book":blackbook.info() if blackbook else {}, "road":road.report(),"porch":porch.report(),"patrol":patrol.report(),"episode":episodes.report(),"night":nights.report(),
 		"credit":infamy.ledger.credit.report(infamy.now()) if infamy!=null and friday.active else {},
 		"vice":infamy.report() if infamy!=null and friday.active else {},"ignition":keys.report(),"cart":downhill.report(),"race":street_games.report(),"scooter":scooter.report(),"touch":hud.touch,
 		"serial":friday.region.get("serial").brief() if friday.region != null and friday.region.get("serial") != null else {},

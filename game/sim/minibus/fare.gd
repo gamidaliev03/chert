@@ -2,6 +2,7 @@ extends RefCounted
 
 ## The people in the cabin come from the two towns. Debiting the same wallet
 ## as a kiosk or the lift home keeps a second encounter from minting cash.
+const Postcard:=preload("res://sim/minibus/postcard.gd")
 const Party:=preload("res://sim/minibus/party.gd")
 const Rep:=preload("res://sim/infamy.gd")
 const Population:=preload("res://sim/population.gd")
@@ -72,13 +73,15 @@ static func valid(raw:Variant) -> bool:
 	for line:Variant in raw.get("papers",[]):
 		if not line is Dictionary or not line.get("line") is String:
 			return false
-	return true
+	return Postcard.valid(raw)
 
 
 func memory(id:String) -> String:
 	var note:Dictionary=history.people.get(id,{})
 	if int(note.get("minute",-50000))+7200<rep.now():
 		return ""
+	if note.has("square") and Postcard.RETURN.has(note.square):
+		return Postcard.RETURN[note.square]
 	if note.get("victim",false):
 		return "Эй! В прошлый раз я за тобой по всему салону бегал." if not note.get("woman",false) else "Сумку сегодня лучше на коленях подержу."
 	if note.get("lost",false):
@@ -246,9 +249,9 @@ func settle(r:Dictionary) -> Dictionary:
 			# No witness is invented when a person only discovers a loss later.
 			history.quiet=int(history.quiet)+1
 			_credit()
-	if not r.invitation.is_empty():
-		history.invitation=r.invitation.duplicate()
-		history.invitation.until=minute+1440
+	var invitation:=Postcard.issue(r,offer,int(history.runs),minute)
+	if not invitation.is_empty():
+		history.invitation=invitation
 	history.latest=summary
 	offer={}
 	return summary.duplicate()

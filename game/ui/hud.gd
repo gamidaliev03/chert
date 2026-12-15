@@ -280,6 +280,8 @@ func panel(kicker: String, title_text: String, body: String, rows: Array) -> voi
 		actions=grid
 	for row in rows:
 		_button(actions, str(row[0]), row[1], choices.is_empty(), row[2] if row.size() > 2 else Color.TRANSPARENT)
+	if touch:
+		preload("res://core/unpaid/menu_swipe.gd").new().bind(scroll, group, choices)
 	_reveal(frame)
 	# The focus request must not move a long speech above the visible area.
 	_reveal_beginning(scroll)

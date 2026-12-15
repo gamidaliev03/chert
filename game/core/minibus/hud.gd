@@ -578,7 +578,10 @@ func _summary()->void:
 	else:
 		word("Кошельки    "+Lines.money(book.loot)+"    ·    Помощь    "+Lines.money(book.bonus),Vector2(_w,y+290.),25,RED,2,w-62.)
 	word(Lines.invitation(ride),Vector2(_w,y+357.),27,INK,2,w-52.)
-	word(ride.party.stop if not book.invitation.is_empty() else ("Маршрут № "+ride.party.line),Vector2(_w,y+397.),22,SEA,1,w-48.)
+	var next_stop:="Маршрут № "+ride.party.line
+	if not book.invitation.is_empty():
+		next_stop="Ещё → По городу → №9   ·   Заречье" if _touch else "H → 9   ·   Заречье   ·   До полуночи"
+	word(next_stop,Vector2(_w,y+397.),22,SEA,1,w-48.)
 	_button("act",Rect2(_w-205.,y+444.,410.,91.),"exit","Выйти",INK,CREAM)
 
 

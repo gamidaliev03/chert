@@ -164,6 +164,8 @@ func _apply_payment(contract: Dictionary, amount: int, minute: int, reason: Stri
 		contract.closed_at = minute
 		contract.settled_on_time = minute <= int(contract.due)
 		credit.settled(contract,minute)
+		if contract.has("walkout") or contract.kind == "repair":
+			preload("res://sim/unpaid/settlement.gd").settled(state, contract, minute)
 
 func promise_services(id: String, minute: int) -> bool:
 	if not state.contracts.has(id) or amount_due(id, minute) < 3000:

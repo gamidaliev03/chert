@@ -2,6 +2,7 @@ extends RefCounted
 
 ## All independent street scenes share one entry point. They temporarily own
 ## the camera, focus and movement. The settlement callback runs only once.
+const Nightlife:=preload("res://core/nightlife/nightlife.gd")
 const Neighbors:=preload("res://core/neighbors/neighbors.gd")
 const Pawn:=preload("res://core/pawn/pawn.gd")
 const Minibus:=preload("res://core/minibus/minibus.gd")
@@ -21,10 +22,11 @@ var serial:=0
 func _init(owner) -> void:
 	game=owner
 	scenes={
-		"council":Council.new(owner),"minibus":Minibus.new(owner),
+		"nightlife":Nightlife.new(owner),"council":Council.new(owner),"minibus":Minibus.new(owner),
 		"pawn":Pawn.new(owner),"neighbors":Neighbors.new(owner),
 		"zone":Zone.new(owner),"collectors":Collectors.new(owner),"pursuit":Pursuit.new(owner)
 	}
+	scenes.unpaid=preload("res://core/unpaid/episode.gd").new(owner)
 
 
 func open(which:String,done:Callable,options:Dictionary={}) -> bool:
