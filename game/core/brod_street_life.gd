@@ -3,17 +3,25 @@ extends Node3D
 const RuralKiosk := preload("res://sim/rural_kiosk.gd")
 const RoadsideStories := preload("res://sim/roadside_stories.gd")
 const Outings := preload("res://sim/resident_outings.gd")
+const Destinations := preload("res://sim/street_destinations.gd")
+const Walks := preload("res://core/neighborhood_walks.gd")
+const North := preload("res://world/north/survey.gd")
+const Attention := preload("res://core/street_attention.gd")
+const Reactions := preload("res://core/street_reactions.gd")
+const Parking := preload("res://core/street_parking.gd")
 const Reach := preload("res://core/interaction_reach.gd")
 const Actor := preload("res://characters/street_skin.gd")
 const KunisNight := preload("res://world/kunis_night.gd")
+const Circle := preload("res://sim/neighbor_circle.gd")
+const Conversations := preload("res://core/neighbor_play.gd")
 const IntercityContacts := preload("res://sim/intercity_contacts.gd")
 const Clock := preload("res://sim/world_clock.gd")
-const BROD_NEAR := 18
-const CITY_NEAR := 12
-const VILLAGE_NEAR := 4
+const BROD_NEAR := 34
+const CITY_NEAR := 28
+const VILLAGE_NEAR := 10
 const WALK_SPEED := 1.72
 const PREFIX := "resident:"
-const DISTANCE := 65.0
+const DISTANCE := 74.0
 const VISIBLE_ENTRY_DISTANCE := 28.0
 # [origin, destination, sidewalk endpoints]. The central carriageway is at x=9.2.
 const BROD := [
@@ -25,6 +33,15 @@ const BROD := [
 	["Дома быта", "хлебного", Vector2(1.55, 96), Vector2(1.55, 53)],
 	["остановки", "поворота к рынку", Vector2(15.3, 34), Vector2(15.3, 65)],
 	["подъезда на Садовой", "двора за аптекой", Vector2(1.4, 212), Vector2(1.4, 170)],
+]
+# Keep the through route to the station open along x = 2.42.
+const SADOVAYA := [
+	["своего подъезда", "поворота к аптеке", [Vector2(-.41,207.28), Vector2(-.41,159.4)]],
+	["углового двора", "остановки у подстанции", [Vector2(1.18,206.1), Vector2(1.18,158.5)]],
+	["садовой аллеи", "угла у подстанции", [Vector2(3.48,206.4), Vector2(3.48,158.3)]],
+	["третьего подъезда", "углового дома", [Vector2(.46,199.1), Vector2(.46,161.3)]],
+	["поворота к остановке", "дома на Садовой", [Vector2(-.39,197.2), Vector2(-.39,157.5)]],
+	["аптеки", "остановки на Садовой", [Vector2(16.5,207.2), Vector2(16.5,165.3)]],
 ]
 const BROD_STOPS_AND_SHOPS := [
 	["магазинного крыльца", "остановки у рынка", [Vector2(16.65, 78.0), Vector2(16.65, 62.2), Vector2(19.5, 62.2)], "stop"],
@@ -44,7 +61,7 @@ const BROD_OLD_COURTS := [
 	["углового магазина", "двора на бульваре", [Vector2(-72.0, 219.15), Vector2(-93.0, 219.15), Vector2(-113.0, 219.15)], "sidewalk"],
 	["старой улицы", "площади", [Vector2(-53.15, 154.0), Vector2(-53.15, 181.0), Vector2(-53.15, 208.0)], "sidewalk"],
 ]
-const TINTS := [Color("#fff3dc"), Color("#cadabd"), Color("#c1d5e9"), Color("#e1bfc0"), Color.WHITE]
+const Wardrobe := preload("res://characters/wardrobe.gd")
 
 var game
 var friday
@@ -55,23 +72,120 @@ var area := ""
 var reconsider := 0.0
 var memories: Dictionary
 var contacts: IntercityContacts
+var circle: Circle
+var conversations: Conversations
+var reactions: Reactions
+var parking := Parking.new()
+var _last_minute := -1
 var _talk_sample := 0.0
 var _searched_at := Vector3.INF
 var _initial_arrival := true
 var _qa_sample := 0.0
 var _qa_samples := 0
+var _reserved := {}
+var _room_actor := ""
+var _bubble: Label3D
+var _bubble_time := .0
+var _silence := .0
+var _weather_tick := .0
+var _roster: Array[String] = []
+var _roster_day := -100
+var _roster_area := ""
+var _frame := 0
+var _last_news_save := -100
+
+
+func reserve_serial(ids: Array) -> void:
+	_reserved.clear()
+	for id in ids:
+		_reserved[str(id)] = true
+	var leaving := ids.filter(func(id: String) -> bool:
+		return friday.conflict == null or not friday.conflict.covers(id))
+	withdraw(leaving)
+
+
+func directory() -> void:
+	conversations.directory()
+
+
+func dismiss_bubble() -> void:
+	if is_instance_valid(_bubble):
+		_bubble.queue_free()
+		_bubble = null
+	_bubble_time = .0
+
+
+func at_door(id: String, home_id: String) -> bool:
+	if id == "hero" or _unavailable(id) or _reserved.has(id) or actors.has(id):
+		return false
+	if friday.population.people.get(id, {}).get("home_id") != home_id:
+		return false
+	if friday.region != null and friday.region.pursuit != null and friday.region.pursuit.cast.has(id):
+		return false
+	return friday.population.at(int(friday.absolute_minute), id).get("activity") == "home"
+
+
+func household(home_id: String, occupants: Array) -> void:
+	var rows := []
+	for id: String in occupants:
+		if at_door(id, home_id):
+			rows.append([str(friday.population.current_profile(id).name), friday.region._knock.bind(home_id, id)])
+	rows.append(["Отойти", game._close])
+	game._open("neighbors_at_home", "ПОДЪЕЗД", "Кого позвать?", "У двери слышно несколько голосов.", rows)
 
 
 func setup(owner_game, story) -> void:
+	if reactions != null:
+		reactions.clear()
 	game = owner_game
 	friday = story
 	memories = game.dinner.state.get_or_add("street_contacts", {})
-	contacts = IntercityContacts.new(game.dinner.state, friday.population)
+	circle = Circle.new(friday.population, friday.campaign)
+	contacts = circle.contacts
+	conversations = Conversations.new(self, circle)
+	reactions = Reactions.new(self)
+
+
+# at is the footprint of the event, data.height its focal point above it.
+# Only direct witnesses are returned. Hearing alone can never identify anyone.
+func react(kind: String, at: Vector3, data: Dictionary = {}) -> Array[String]:
+	if reactions == null or not is_inside_tree():
+		return []
+	return reactions.react(kind, at, data)
+
+
+func offer_fruit(node: Node3D, velocity: Vector3, toss_back: Callable, gravity: float = 14.0) -> bool:
+	return reactions != null and is_inside_tree() and reactions.offer_fruit(node, velocity, toss_back, gravity)
+
+
+func fruit_received(id: String) -> int:
+	return reactions.received(id) if reactions != null else 0
+
+
+func _exit_tree() -> void:
+	if reactions != null:
+		reactions.clear()
 
 
 func advance(delta: float, landscape) -> void:
+	if int(friday.absolute_minute) != _last_minute:
+		_last_minute = int(friday.absolute_minute)
+		var carrying: bool = not circle.state.active.is_empty()
+		if circle.check_clock(_last_minute):
+			if carrying and circle.state.active.is_empty():
+				game.hud.message("За конвертом так и не пришли. Соседи сверили сумму. Остаток можно донести.")
+			game._save()
+	if game.mode == "play":
+		_indoor(delta)
+		if friday.region != null and friday.region.home_resident != null:
+			friday.region.home_resident.animate(game, friday, delta)
+	_bubble_time -= delta
+	_silence -= delta
+	if _bubble_time <= 0.0 and is_instance_valid(_bubble):
+		_bubble.queue_free()
+		_bubble = null
 	if not friday.room.is_empty() or game.visit_was_inside or not is_instance_valid(landscape):
-		if not actors.is_empty():
+		if not actors.is_empty() or not reactions.active.is_empty():
 			clear_people()
 		_initial_arrival = true
 		_publish_street_count(delta)
@@ -88,36 +202,75 @@ func advance(delta: float, landscape) -> void:
 		if next != area or (not next.is_empty() and routes.is_empty()):
 			area = next
 			routes = _walkways(next)
+			Walks.build(self, next, routes)
+		parking.update(self, player_at)
 		_select(player_at)
 		if not routes.is_empty():
 			_initial_arrival = false
+	_weather_tick -= delta
+	if _weather_tick <= .0:
+		_weather_tick = .53
+		_dress_for_weather()
+	reactions.advance(delta)
+	_frame += 1
+	var now := float(friday.absolute_minute)
+	var eye: Vector3 = game.camera.global_position
 	for id in actors:
 		if friday.conflict != null and friday.conflict.covers(id):
 			continue
 		var item: Dictionary = actors[id]
-		var now := float(friday.absolute_minute)
+		var actor: Node3D = item.actor
+		var separation := actor.position.distance_squared_to(player_at)
+		var frames := 6 if separation > 45. * 45. else (3 if separation > 24. * 24. else 1)
+		var elapsed := delta + float(item.get("lag", .0))
+		if frames > 1 and posmod(_frame + id.hash(), frames) != 0:
+			item.lag = elapsed
+			continue
+		item.lag = .0
+		if actor is Actor:
+			actor.street_distance(eye, player_at, separation)
+		if reactions.step(id, elapsed, separation):
+			continue
 		# Small movements continue between the inexpensive roster updates.
 		var fraction := clampf(item.progress + (now - item.sampled) * item.rate, 0.0, 1.0)
 		var path: Curve3D = item.path
 		var length := path.get_baked_length()
 		var distance := fraction * length
-		var at := path.sample_baked(distance)
-		var actor: Node3D = item.actor
-		if preload("res://core/street_attention.gd").pauses(actor, game.player, str(id), now, item.kind == "patrol", delta):
+		var at := parking.correct(path, distance, path.sample_baked(distance))
+		if separation <= 42. and Attention.pauses(actor, game.player, str(id), now, item.kind == "patrol", elapsed):
+			if actor.has_meta("glance"):
+				actor.remove_meta("glance")
+				_notice(id, item)
 			continue
+		# The cart uses the vehicle's time of arrival. Applying a walker's
+		# auto sidestep as well would make every close encounter impossible.
+		if (separation <= 32. or actor.has_meta("yield_shift")) and not game.scooter.get("basket") and not game.driving:
+			at = Attention.yield_space(actor, game.player, at, elapsed)
 		var previous := actor.position
-		actor.call("step_on_foot", at, WALK_SPEED * delta)
+		var pace := 3.81 if item.get("jog", false) else float(actor.get_meta("pace", WALK_SPEED))
+		if actor.get_meta("soaked", false):
+			pace += .33
+		actor.call("step_on_foot", at, pace * elapsed)
 		var actual := actor.position - previous
 		var distance_moved := actual.length()
-		if distance_moved > .003 and actor.position.distance_squared_to(player_at) < 18.0 * 18.0:
+		if distance_moved > .003 and separation < 18.0 * 18.0:
 			var proposed := actor.position
 			var query := PhysicsRayQueryParameters3D.create(proposed + Vector3.UP * .42, proposed - Vector3.UP * .60, 1)
 			var floor_hit := get_world_3d().direct_space_state.intersect_ray(query)
 			if not floor_hit.is_empty() and floor_hit.normal.y > .7:
 				actor.position.y = float(floor_hit.position.y) + .013
+		var turn := 0.0
 		if distance_moved > .001:
-			actor.rotation.y = lerp_angle(actor.rotation.y, atan2(-actual.x, -actual.z), minf(1, delta * 12))
-		actor.call("walk_at", minf(WALK_SPEED, distance_moved / maxf(.001, delta)), player_at.distance_squared_to(at), delta)
+			var yaw := actor.rotation.y
+			actor.rotation.y = rotate_toward(yaw, atan2(-actual.x, -actual.z), elapsed * 4.25)
+			turn = angle_difference(yaw, actor.rotation.y) / maxf(.001, elapsed * 6.0)
+		var speed := minf(pace, distance_moved / maxf(.001, elapsed))
+		var acceleration := (speed - float(actor.get_meta("speed", speed))) / maxf(.001, elapsed * 17.0)
+		actor.set_meta("speed", speed)
+		actor.call("locomotion", 0.0, true, turn, acceleration)
+		if separation < 35. * 35.:
+			Attention.pastime(actor, item, now, speed, elapsed)
+		actor.call("walk_at", speed, separation, elapsed)
 	_talk_sample -= delta
 	if _talk_sample <= 0.0:
 		_talk_sample = 1.0
@@ -128,43 +281,87 @@ func advance(delta: float, landscape) -> void:
 func _resident_meetings() -> void:
 	var ids: Array = actors.keys()
 	var now := int(friday.absolute_minute)
-	var changed := false
+	var news_changed := false
+	var busy := {}
+	var conversations_left := 4
 	for left in range(ids.size() - 1):
+		if conversations_left == 0:
+			break
 		var first: Node3D = actors[ids[left]].actor
+		if busy.has(ids[left]) or reactions.active.has(ids[left]) or first.global_position.distance_squared_to(game.player.global_position) > 31. * 31.:
+			continue
 		for right in range(left + 1, ids.size()):
+			if busy.has(ids[right]) or reactions.active.has(ids[right]):
+				continue
 			var second: Node3D = actors[ids[right]].actor
 			if (first.global_position.distance_squared_to(second.global_position) <= 2.8 * 2.8
 				and Reach.clear(get_world_3d(), first.global_position, second.global_position)):
-				changed = contacts.exchange(str(ids[left]), str(ids[right]), area, now) or changed
-	if changed:
+				var a := str(ids[left])
+				var b := str(ids[right])
+				if friday.conflict.covers(a) or friday.conflict.covers(b) or float(first.get_meta("next_greeting", -1)) > now or float(second.get_meta("next_greeting", -1)) > now:
+					continue
+				var familiar: bool = circle.people.met_between(a, b) or b in circle.people.people[a].acquaintances
+				var before: int = circle.shared.region_memories.get(b, []).size() + circle.shared.region_memories.get(a, []).size()
+				var heard := circle.exchange(a, b, area, now)
+				var news: bool = circle.shared.region_memories.get(b, []).size() + circle.shared.region_memories.get(a, []).size() > before
+				if familiar and not reactions.memory.records.is_empty():
+					var relayed := reactions.memory.tell(a, b, now)
+					relayed = reactions.memory.tell(b, a, now) or relayed
+					heard = heard or relayed
+					news = news or relayed
+				news_changed = news_changed or news
+				if not heard or first.global_position.distance_squared_to(second.global_position) < .72:
+					continue
+				if not news and not familiar and posmod((a + b).hash(), 4) != 0:
+					continue
+				Attention.greet(first, second, now)
+				busy[b] = true
+				conversations_left -= 1
+				if _silence <= 0 and first.global_position.distance_squared_to(game.player.global_position) < 81.0 and _in_view(first.global_position):
+					var remark := "Слышали, что Артём учудил?" if news else Attention.remark(actors[a], now)
+					_say(first, remark, "wave")
+				break
+	# Routine encounters are covered by the normal autosave. In a busy
+	# square dozens of pairwise introductions can happen in a single minute.
+	if news_changed and now - _last_news_save >= 4:
+		_last_news_save = now
 		game._save()
 
 
 func clear_people() -> void:
+	if reactions != null:
+		reactions.clear()
 	for item: Dictionary in actors.values():
 		var actor: Node3D = item.actor
 		actor.hide()
 		actor.queue_free()
 	actors.clear()
+	dismiss_bubble()
 
 
 func _district(at: Vector3) -> String:
-	if at.distance_squared_to(world.site("kunis_night")) < 98.0 * 98.0:
+	var map := Vector2(at.x, at.z)
+	var kunis: Vector3 = world.site("kunis_night")
+	if at.x > kunis.x - 42. and at.distance_squared_to(kunis + Vector3.RIGHT * 34.) < 100.0 * 100.0:
 		return "bereg_night"
-	if Vector2(at.x, at.z).distance_to(Vector2(-156, 151.65)) < 80:
-		return "brod_artel"
-	if Vector2(at.x, at.z).distance_to(Vector2(-311, 274.45)) < 80:
-		return "brod_foundry"
-	if absf(at.x) <= 48.0 and at.z >= -16.0 and at.z <= 262.0:
+	if Rect2(-203.,-195.,243.,158.).has_point(map) or Rect2(-107.,-45.,77.,64.).has_point(map):
+		return "brod_north"
+	if Rect2(-48.,-37.,168.,331.).has_point(map):
 		return "brod"
 	if at.x >= -357.0 and at.x <= -48.0 and at.z >= 34.0 and at.z <= 286.0:
-		if at.x <= -267.0:
+		if at.x <= -239.0:
 			return "brod_foundry"
-		if at.x <= -122.0:
+		if at.x <= -120.0:
 			return "brod_artel"
 		return "brod_old_courts"
+	for key: String in ["brod_pier", "advokatura_pier"]:
+		if at.distance_squared_to(world.stop(key)) < 90.0 * 90.0:
+			return key
+	for key: String in ["south_promenade", "island_office", "marsh_yard"]:
+		if at.distance_squared_to(world.site(key)) < 90.0 * 90.0:
+			return key
 	for id: String in friday.population.records:
-		if at.distance_squared_to(world.stop(id + "_station")) < 105.0 * 105.0:
+		if at.distance_squared_to(world.stop(id + "_station")) < 136.0 * 136.0:
 			return id
 	for item in friday.population.FOREST:
 		var id := str(item[0])
@@ -212,9 +409,12 @@ func _walkways(town: String) -> Dictionary:
 			_employer_path(paths, "brod")
 		return paths
 	if town == "brod":
+		for i in SADOVAYA.size():
+			var run: Array = SADOVAYA[i]
+			_bake(paths, 30 + i, run[0], run[1], run[2], "courtyard")
 		for i in BROD.size():
 			var route: Array = BROD[i]
-			var side := Vector2(.98, 0)
+			var side := Vector2(.64 if i == 0 else (1.99 if i == 7 else .98), 0)
 			_bake(paths, i * 2, route[0], route[1], [route[2] - side, route[3] - side])
 			_bake(paths, i * 2 + 1, route[0], route[1], [route[2] + side, route[3] + side])
 		for i in BROD_STOPS_AND_SHOPS.size():
@@ -241,6 +441,8 @@ func _walkways(town: String) -> Dictionary:
 		_bake(
 			paths, 0, "калитки", "лесной тропы", [entrance + along * 1.1, entrance + along * 31.0]
 		)
+		return paths
+	if not friday.population.records.has(town):
 		return paths
 	# The same surveyed junction and bends as the two pedestrian tracks in Regions._town_grid.
 	var station: Vector3 = world.stop(town + "_station")
@@ -270,7 +472,8 @@ func _employer_path(paths: Dictionary, town: String) -> void:
 
 
 func _bake(
-	paths: Dictionary, index: int, origin: String, destination: String, points: Array, flow := "sidewalk"
+	paths: Dictionary, index: int, origin: String, destination: String, points: Array,
+	flow := "sidewalk", beat := ""
 ) -> void:
 	# Keep a continuous, physically clear portion. Loaded scenery, hills, and close street
 	# furniture can differ by lot. Sampling both shoulders prevents body-width clipping.
@@ -284,7 +487,7 @@ func _bake(
 		var margin := Vector3(side.x, 0, side.y)
 		for n in range(0 if leg == 1 else 1, amount + 1):
 			var p := a.lerp(b, float(n) / amount)
-			var estimate: float = world.height_at(p.x, p.y)
+			var estimate := North.walk_height(world, p.x, p.y) if area == "brod_north" else North.earth(world, p.x, p.y)
 			var pos := Vector3(p.x, estimate, p.y)
 			var query := PhysicsRayQueryParameters3D.create(
 				pos + Vector3.UP * .75, pos - Vector3.UP * 1.05, 1
@@ -316,7 +519,7 @@ func _bake(
 	var curve := Curve3D.new()
 	for p in best:
 		curve.add_point(p)
-	paths[index] = {"path": curve, "origin": origin, "destination": destination, "flow": flow}
+	paths[index] = {"path": curve, "origin": origin, "destination": destination, "flow": flow, "beat": beat}
 
 
 func _in_view(feet: Vector3) -> bool:
@@ -334,30 +537,93 @@ func _protected(at: Vector3, pos: Vector3) -> bool:
 	return at.distance_squared_to(pos) < 7.0 * 7.0 or (at.distance_squared_to(pos) < 90.0 * 90.0 and _in_view(pos))
 
 
+func _candidates(day: int) -> Array[String]:
+	if day == _roster_day and area == _roster_area:
+		return _roster
+	_roster_day = day
+	_roster_area = area
+	_roster.clear()
+	if area.begins_with("forest."):
+		_roster.append(area.trim_prefix("forest."))
+		return _roster
+	for origin: String in Destinations.origins(area):
+		for id: String in friday.population.records[origin].residents:
+			if not id.begins_with(origin + "."):
+				continue
+			var person: Dictionary = friday.population.current_profile(id)
+			var beat := Destinations.place(person, day)
+			if Destinations.district(person, beat) == area or (area == "brod" and Outings.MORNING.has(id)):
+				_roster.append(id)
+	return _roster
+
+
+func _circuit(person: Dictionary, trip: Dictionary, lane: Dictionary, now: float) -> void:
+	if not trip.has("phase") or trip.kind in ["forest", "to_work", "off_shift"]:
+		return
+	var path: Curve3D = lane.path
+	var seed_value := hash(str(person.id).hash() ^ 0x74923)
+	var jogging: bool = str(trip.beat) in ["park", "quay", "promenade", "crossing"] and seed_value % 4 == 1 and int(person.age) < 57 and trip.kind != "regular"
+	var pace := (3.06 if jogging else 1.09) + float(seed_value % 25) * .013
+	pace -= .25 * smoothstep(54., 77., float(person.age))
+	var travel := maxf(2.5, path.get_baked_length() * Clock.GAME_MINUTES_PER_SECOND / pace)
+	var watching := str(trip.beat) in ["park", "evening", "quay", "fair", "hill", "club", "landmark"]
+	var wait := 1.3 + float(seed_value % 4) * .6
+	if watching and not jogging:
+		wait += 3.2 + float(seed_value % 4)
+	var phase := fposmod(now + float(seed_value % 307), (travel + wait) * 2.)
+	trip.reverse = phase >= travel + wait
+	phase = fposmod(phase, travel + wait)
+	trip.progress = minf(1., phase / travel)
+	trip.rate = 1.0 / travel if phase < travel else 0.
+	trip.jog = jogging
+	if trip.kind == "regular":
+		trip.prop = Destinations.REGULARS[person.id][4]
+	elif jogging:
+		trip.prop = ""
+	elif seed_value % 3 != 0:
+		match str(trip.beat):
+			"market", "shops", "mall":
+				trip.prop = ["crew_bag", "flowers", "receipt", "kiosk_wrap", "parcel"][seed_value % 5]
+			"fair", "hill", "promenade":
+				trip.prop = ["phone", "kiosk_wrap", "star", ""][seed_value % 4]
+			"park", "evening":
+				trip.prop = "phone" if seed_value % 4 == 0 else ""
+			"quay", "pier", "island":
+				trip.prop = ["fishers_satchel", "phone", "crew_bag", ""][seed_value % 4]
+
+
 func _select(at: Vector3) -> void:
+	var claimed := _elsewhere()
+	for id: String in actors.keys():
+		if friday.conflict != null and friday.conflict.covers(id):
+			continue
+		if _reserved.has(id) or claimed.has(id) or _unavailable(id):
+			withdraw([id])
 	if routes.is_empty():
 		for id: String in actors.keys():
-			if not _protected(at, actors[id].actor.position) and not friday.conflict.covers(id):
+			if not reactions.active.has(id) and not _protected(at, actors[id].actor.position) and not friday.conflict.covers(id):
 				withdraw([id])
 		return
-	var available: Array = (
-		[area.trim_prefix("forest.")]
-		if area.begins_with("forest.")
-		else friday.population.records[area.trim_suffix("_night") if area == "bereg_night"
-			else ("brod" if area.begins_with("brod_") else area)].residents
-	)
+	var now := float(friday.absolute_minute)
+	var available := _candidates(Destinations.day_of(now))
 	var lanes: Array = routes.keys()
 	lanes.erase(-1)
 	if lanes.is_empty():
 		return
 	var local_lanes := {}
+	var regular_lanes := {}
 	for key in lanes:
-		var flow: String = routes[key].flow
-		var family: Array = local_lanes.get_or_add(flow, [])
+		var beat: String = routes[key].beat
+		var family: Array = local_lanes.get_or_add(beat, [])
 		family.append(key)
+		if routes[key].has("regular"):
+			regular_lanes[routes[key].regular] = key
 	var choices := []
-	var now := float(friday.absolute_minute)
+	var town_center: bool = friday.population.records.has(area) and area != "brod"
+	var city_center: bool = town_center and friday.population.records[area].city
 	for id: String in available:
+		if _reserved.has(id) or claimed.has(id) or _unavailable(id):
+			continue
 		if friday.region != null and friday.region.lavatory != null and friday.region.lavatory.booked(id):
 			continue
 		if id == "bereg.199" and friday.region != null and friday.region.mayor_street != null and friday.region.mayor_street.on_shift():
@@ -373,47 +639,50 @@ func _select(at: Vector3) -> void:
 		if friday.region != null and friday.region.trade != null and id == friday.region.trade.clerk_id:
 			continue
 		var person: Dictionary = friday.population.current_profile(id)
-		if str(person.settlement) == "brod":
-			# Each resident belongs to one district even while the player changes cells.
-			var subdistrict := absi(id.hash()) % 6
-			var assigned: String = ["brod_artel", "brod_foundry", "brod_old_courts", "brod", "brod", "brod"][subdistrict]
-			if person.get("patrol", false):
-				assigned = "brod"
-			elif person.has("employer"):
-				assigned = "brod_foundry"
-			if assigned != area:
-				continue
 		if not RuralKiosk.reservation(game.dinner.state,id,int(now)).is_empty():
 			continue
 		if not RoadsideStories.reservation(game.dinner.state,id,int(now)).is_empty():
 			continue
 		var trip := Outings.at(person, now)
-		if trip.is_empty():
+		if trip.is_empty() or Destinations.district(person, trip.beat) != area:
 			continue
-		var lane_index := int(trip.lane)
-		if area == "brod":
-			lane_index = lane_index * 2 + posmod(absi(id.hash()) / 13, 2)
-		var flow := "sidewalk"
-		if trip.kind == "bus" or (trip.kind == "visit" and lane_index % 4 == 0):
-			flow = "stop"
-		elif trip.kind in ["market", "work_errand"] or (trip.kind == "visit" and lane_index % 4 in [1, 2]):
-			flow = "shop"
-		var relevant: Array = local_lanes.get(flow, lanes)
-		var lane: Dictionary = routes[relevant[lane_index % relevant.size()]]
+		var lane_index := hash(id.hash() ^ 0x20907) + Destinations.day_of(now)
+		var relevant: Array = local_lanes.get(trip.beat, lanes)
+		var lane: Dictionary = routes[regular_lanes.get(id, relevant[posmod(lane_index, relevant.size())])]
+		if trip.get("sadovaya", false):
+			lane = routes.get(int(trip.lane), lane)
 		var commute := (
 			person.has("employer") and str(trip.kind) in ["to_work", "off_shift"] and routes.has(-1)
 		)
 		if commute:
 			lane = routes[-1]
 			trip.reverse = trip.kind == "off_shift"
+		else:
+			_circuit(person, trip, lane, now)
 		var path: Curve3D = lane.path
 		var fraction := 1.0 - float(trip.progress) if trip.reverse else float(trip.progress)
-		var pos := path.sample_baked(path.get_baked_length() * fraction)
+		var metres := path.get_baked_length() * fraction
+		var pos := parking.correct(path, metres, path.sample_baked(metres))
 		var distance := at.distance_squared_to(pos)
 		if distance > DISTANCE * DISTANCE:
 			continue
 		var factor := -1.0 if trip.reverse else 1.0
 		var in_frame: bool = game.camera.is_position_in_frustum(pos + Vector3.UP)
+		# Spread arrivals between the square, the shops and the station.
+		# A closest-first sort packs an entire town under one bus shelter.
+		var rank := distance
+		if town_center:
+			var span := 22. if city_center else 15.
+			var preferred := 3. + span * float(posmod(lane_index, 17)) / 16.
+			rank = (sqrt(distance) - preferred) ** 2
+		if trip.kind in ["patrol", "regular"] or trip.get("sadovaya", false):
+			rank -= 310.
+		if actors.has(id):
+			rank -= 160.
+		if commute:
+			rank -= 150.
+		if in_frame:
+			rank -= 32. if town_center else 165.
 		var info := {
 			"id": id,
 			"at": pos,
@@ -422,8 +691,12 @@ func _select(at: Vector3) -> void:
 			"reverse": trip.reverse,
 			"sampled": now,
 			"rate": factor * float(trip.rate),
-			"rank": distance - (180.0 if trip.kind == "patrol" else 0.0) - (36.0 if actors.has(id) else 0.0) - (150.0 if commute else 0.0) - (165.0 if in_frame else 0.0),
+			"rank": rank,
 			"kind": trip.kind,
+			"beat": trip.beat,
+			"prop": trip.get("prop"),
+			"jog": trip.get("jog", false),
+			"morning": trip.get("sadovaya", false),
 			"flow": lane.flow,
 			"destination": lane.origin if trip.reverse else lane.destination
 		}
@@ -434,32 +707,58 @@ func _select(at: Vector3) -> void:
 	for id: String in actors:
 		var old: Dictionary = actors[id]
 		var current: Vector3 = old.actor.position
-		if _protected(at, current) or friday.conflict.covers(id):
+		if reactions.active.has(id) or _protected(at, current) or friday.conflict.covers(id):
 			keep[id] = old
 			surroundings.append(current)
 	var desired := _local_budget()
 	for item: Dictionary in choices:
 		var old: Dictionary = actors.get(item.id, {})
+		if not old.is_empty() and reactions.active.has(item.id):
+			continue
+		if not old.is_empty() and old.path == item.path:
+			item.actor = old.actor
+			item.lag = old.get("lag", .0)
+			if old.get("prop") != item.prop and item.prop != null:
+				item.actor.call("hold", item.prop)
+			if not keep.has(item.id) and keep.size() < desired:
+				surroundings.append(item.actor.position)
+				keep[item.id] = item
 		if keep.has(item.id):
 			# Do not snap a visible person to another trip when their shift changes.
-			if old.path == item.path and old.actor.position.distance_squared_to(item.at) < 2.25:
-				item.actor = old.actor
+			if old.path == item.path:
 				keep[item.id] = item
 			continue
 		if keep.size() >= desired:
 			continue
-		if surroundings.any(func(p: Vector3): return p.distance_squared_to(item.at) < 1.6):
+		var personal_space := 3.7 if town_center else 1.6
+		if surroundings.any(func(p: Vector3): return p.distance_squared_to(item.at) < personal_space):
 			continue
 		var distance := at.distance_squared_to(item.at)
-		if distance < 1.45:
+		if distance < (4. if town_center else 1.45):
+			continue
+		if area == "brod" and Vector2(item.at.x - 19.2, item.at.z - 63.9).length_squared() < 1.6:
 			continue
 		if not _initial_arrival and distance < VISIBLE_ENTRY_DISTANCE * VISIBLE_ENTRY_DISTANCE and _protected(at, item.at):
+			continue
+		if Parking.occupied(self, item.at):
 			continue
 		item.actor = old.get("actor")
 		if not is_instance_valid(item.actor):
 			item.actor = create_resident(friday.population.people[item.id])
 			item.actor.call("set_person_solid", true)
+			_weather_tick = .0
+		if item.prop != null:
+			item.actor.call("hold", item.prop)
 		item.actor.position = item.at
+		var path: Curve3D = item.path
+		var t := path.get_baked_length() * float(item.progress)
+		var along := path.sample_baked(t + .16) - path.sample_baked(t - .16)
+		if item.reverse:
+			along = -along
+		item.actor.rotation.y = atan2(-along.x, -along.z)
+		if item.morning and item.id == "brod.026" and item.progress == .0:
+			# She checks the receipt by her front entrance before setting off.
+			item.actor.rotation.y = 1.83
 		keep[item.id] = item
 		surroundings.append(item.at)
 	for id: String in actors.keys():
@@ -471,11 +770,21 @@ func _select(at: Vector3) -> void:
 func _local_budget() -> int:
 	if area.begins_with("forest."):
 		return 1
-	if area in ["brod", "brod_old_courts", "bereg_night"]:
+	var clock := fposmod(float(friday.absolute_minute), 1440.)
+	var weekend := posmod(Destinations.day_of(float(friday.absolute_minute)) + 4, 7) in [5, 6]
+	if area == "bereg_night":
+		return 32 if clock < 240. or clock > 1030. else 16
+	if clock < 357. or clock > 1305.:
+		if friday.population.records.has(area) and not friday.population.records[area].city:
+			return 4
+		return 18 if clock >= 1305. or clock < 120. else 9
+	if area in ["brod", "brod_old_courts", "bereg_night", "brod_north"]:
 		return BROD_NEAR
-	if area in ["brod_artel", "brod_foundry"]:
+	if area in ["brod_artel", "brod_foundry", "marsh_yard", "brod_pier", "south_promenade", "advokatura_pier", "island_office"]:
 		return CITY_NEAR
-	return CITY_NEAR if friday.population.records.get(area, {}).get("city", false) else VILLAGE_NEAR
+	if friday.population.records.get(area, {}).get("city", false):
+		return CITY_NEAR + (4 if weekend else 0)
+	return VILLAGE_NEAR if weekend else VILLAGE_NEAR - 2
 
 
 func _publish_street_count(delta: float) -> void:
@@ -500,6 +809,7 @@ func _publish_street_count(delta: float) -> void:
 
 
 func take_actor(id: String) -> Node3D:
+	reactions.release(id)
 	var item: Dictionary = actors.get(id, {})
 	actors.erase(id)
 	return item.get("actor")
@@ -523,15 +833,17 @@ func release_walker(id: String, actor: Node3D, toward: Vector3) -> void:
 	var path := Curve3D.new()
 	path.add_point(start)
 	path.add_point(end)
-	actor.reparent(self, true)
+	if actor.get_parent() != self:
+		actor.reparent(self, true)
 	actors[id] = {"id":id, "actor":actor, "path":path, "progress":0.0,
 		"rate":WALK_SPEED / maxf(1.0, path.get_baked_length()) / Clock.GAME_MINUTES_PER_SECOND, "sampled":float(friday.absolute_minute),
-		"reverse":false, "kind":"off_shift", "destination":"домой"}
+		"reverse":false, "kind":"off_shift", "flow":"sidewalk", "destination":"дома"}
 
 
 func withdraw(people: Array) -> void:
 	for id: String in people:
 		if actors.has(id):
+			reactions.release(id)
 			actors[id].actor.hide()
 			actors[id].actor.queue_free()
 			actors.erase(id)
@@ -539,53 +851,43 @@ func withdraw(people: Array) -> void:
 
 func create_resident(person: Dictionary) -> Node3D:
 	var id: String = person.id
-	var seed_value := absi(id.hash())
-	var first := str(person.name).get_slice(" ", 0)
-	var is_woman: bool = (
-		first in friday.population.FEMALE or first in ["Галина", "Мария", "Варвара"]
-	)
-	var models := (
-		["valentina", "olya", "lida"] if is_woman else ["timur", "mikhail", "boss", "sanya"]
-	)
-	var body = Actor.new()
+	if friday.population.people.has(id):
+		person = friday.population.current_profile(id)
+	var look := Wardrobe.look(person)
+	var body := Actor.new()
 	body.name = "Resident_" + id.replace(".", "_")
 	body.set_meta("resident_id", id)
 	add_child(body)
 	body.add_to_group("conflict_residents")
-	body.setup(models[seed_value % models.size()])
-	body.scale = Vector3.ONE * (.93 + float(seed_value % 14) * .01)
-	var officer: bool = friday.population.current_profile(id).get("patrol", false)
-	var chest := body.find_children("Mesh_Chest*", "MeshInstance3D", true, false)
-	if not chest.is_empty():
-		var mat: Material = chest[0].get_active_material(0)
-		if mat is StandardMaterial3D:
-			var coat: StandardMaterial3D = mat.duplicate()
-			coat.albedo_color = Color("#293852") if officer else coat.albedo_color * TINTS[(seed_value / 7) % TINTS.size()]
-			for part in ["Mesh_Chest*", "Mesh_Shoulder*"]:
-				for mesh in body.find_children(part, "MeshInstance3D", true, false):
-					mesh.set_surface_override_material(0, coat)
-	if officer:
-		var patch := Label3D.new()
-		patch.text = "ПОЛИЦИЯ"
-		patch.font_size = 30
-		patch.pixel_size = .00165
-		patch.outline_size = 5
-		patch.modulate = Color("#dce3d6")
-		body.add_child(patch)
-		patch.position = Vector3(0, 1.40, .181)
-		body.hold("phone")
-	elif seed_value % 3 == 0:
-		body.hold("receipt")
-	elif seed_value % 3 == 1:
-		body.hold("phone")
-	elif seed_value % 2 == 0:
-		body.hold("parcel")
-	body.batch_street_rig()
+	body.setup(str(look.model))
+	if look.has("height"):
+		body.proportions(look.height, look.width, look.build)
+		body.set_meta("canopy", look.coat)
+		body.set_meta("owns_umbrella", look.umbrella)
+		if look.uniform:
+			body.hold("phone")
+		elif look.pack in [0, 1, 2]:
+			body.hold("phone")
+		elif look.pack in [3, 4]:
+			body.hold("receipt")
+		elif look.pack == 5:
+			body.hold("parcel")
+		elif look.pack == 6:
+			body.hold("crew_bag")
+	var age := int(person.get("age", 32))
+	body.set_meta("pace", WALK_SPEED + float(posmod((id + "#step").hash(), 21)) * .01 - .28 * smoothstep(55, 77, age))
+	body.set_meta("familiar", memories.get(id, {}).has("met"))
+	body.personality(id, age)
+	body.batch_street_rig(look, friday.room == "hospital")
 	body.set_person_solid(true)
 	return body
 
 
 func near() -> String:
+	if friday.region != null and friday.region.home_resident != null:
+		var host: String = friday.region.home_resident.nearby(game)
+		if not host.is_empty():
+			return PREFIX + host
 	var pos: Vector3 = game.player.global_position
 	var best := 2.05 * 2.05
 	var result := ""
@@ -606,116 +908,23 @@ func near() -> String:
 
 func prompt(key: String) -> String:
 	var id := key.trim_prefix(PREFIX)
-	if not actors.has(id):
+	if not actors.has(id) and not _is_host(id):
 		return ""
-	return "E   ·   Поговорить: %s" % str(friday.population.current_profile(id).name)
+	return "E  ·  Поговорить · %s" % str(friday.population.current_profile(id).name).get_slice(" ", 0)
 
 
 func talk(key: String) -> bool:
-	if key != near():
+	if key.is_empty() or key != near():
 		return false
 	var id := key.trim_prefix(PREFIX)
-	var person: Dictionary = friday.population.current_profile(id)
-	var trip: Dictionary = actors[id]
-	friday.campaign.ledger.state.wallets.get_or_add(id, int(person.wallet))
-	var now := int(friday.absolute_minute)
-	var introduced := contacts.introduce(id, area, now)
-	if introduced:
-		friday.campaign.apply("meet", id)
-	var memory: Dictionary = memories[id]
-	var greeting := contacts.visit_line(id, introduced, now)
-	var contact: String = person.acquaintances[0] if not person.acquaintances.is_empty() else ""
-	var kin := str(friday.population.people.get(contact, {}).get("name", "сосед"))
-	var work := str(person.job)
-	var line := ""
-	match str(trip.kind):
-		"patrol":
-			line = "Я на обходе. Дойду до %s, сверюсь с дежурной частью и пойду обратно." % trip.destination
-		"to_work":
-			line = "Тороплюсь на смену. Моё место работы — %s." % work
-		"off_shift":
-			line = "Смена закончилась. Завтра обратно. Место работы — %s." % work
-		"work_errand":
-			line = "С работы отпустили ненадолго. В журнале записано, откуда послали: %s." % work
-		"visit":
-			line = "Сегодня встречаемся. В телефоне записано: %s." % kin
-		"forest":
-			line = str(person.past)
-		"market":
-			line = "За покупками. Список на обороте вчерашнего чека."
-		_:
-			line = "До автобуса ещё успеваю. Если он опять раньше не ушёл."
-	line += " Дойду до %s." % trip.destination
-	var local := contacts.local_line(str(person.settlement))
-	if introduced and not local.is_empty():
-		line += " " + local
-	if memory.has("road_bump"):
-		greeting = "Знакомая куртка. Бампер-то мой помнишь?"
-		line += " С ремонтом пришлось возиться после нашей встречи на дороге."
-	if memory.has("kiosk_wage"):
-		var wage: Dictionary = game.dinner.state.contracts.get(memory.kiosk_wage,{})
-		greeting = "Ты мою смену в киоске помнишь? Я свою помню. Впереди денег больше не даю." if wage.get("closed","").is_empty() else "Деньги за ту смену вернул. А как касса у тебя вдруг опустела, я тоже запомнил."
-	if memory.get("roadside_word", "")=="done":
-		line += " Про тот случай у дороги помню. Ты тогда выручил."
-	elif memory.get("roadside_word", "")=="broken":
-		greeting = "Привет. Мы у дороги договаривались, а ты так и не вернулся."
-	var rows := []
-	if int(memory.last_help) != floori(float(friday.absolute_minute) / 1440.0):
-		var bus: bool = trip.kind in ["bus", "to_work", "off_shift"]
-		rows.append(
-			[
-				"Помочь с проездом · 40 ₽" if bus else "Дать телефон для короткого звонка",
-				_help.bind(id, bus, kin)
-			]
-		)
-	else:
-		line += " За сегодняшнюю помощь спасибо."
-	var owed := _debt(id)
-	if not owed.is_empty():
-		line += (
-			" И про мои %d ₽ помнишь? Договаривались до %s."
-			% [owed.amount, friday._deadline(owed.due)]
-		)
-		rows.append(
-			["Вернуть %d ₽ лично" % owed.amount, _repay.bind(id, owed.id, int(owed.amount))]
-		)
-	else:
-		rows.append(["Попросить 500 ₽ на два дня", _borrow.bind(id)])
-	rows.append(["Спросить, чем живёт", _story.bind(id)])
-	rows.append(["До встречи", game._close])
-	if friday.conflict != null and not bool(memory.get("fought", false)):
-		rows.append(["Спровоцировать ссору", _start_conflict.bind(id)])
-	if friday.campaign.reputation.denied_greeting(person.settlement,id):
-		greeting = "В ответ на «здорово» он отворачивается. Историю с местной кассой здесь ещё помнят."
-	if bool(memory.get("fought", false)) or (friday.conflict != null and friday.conflict.state.get("remembered_by", {}).has(id)):
-		greeting = "Я помню, как мы разговаривали в прошлый раз. Держись подальше."
-	var voice := _local_voice(id)
-	var response := ""
-	var pose := ""
-	if bool(memory.get("fought", false)) or (friday.conflict != null and friday.conflict.state.get("remembered_by", {}).has(id)):
-		response = "anger"
-		pose = "guard"
-	elif friday.hygiene.refuses_credit():
-		response = "scent"
-		pose = "recoil_scent"
-		line = "От него до тебя уже два шага. «Поговорим в другой раз»."
-	elif float(friday.hygiene.body.intoxication) >= 45.0:
-		response = "drunk"
-		line = "Он замечает, что тебя качает. «Присядь. Разговаривать будем спокойно»."
-	elif int(game.dinner.state.get("relations", {}).get(id, {}).get("trust", 0)) >= 3 and owed.is_empty():
-		response = "kind"
-		pose = "wave"
-	if not pose.is_empty():
-		trip.actor.call("gesture", pose)
-		trip.actor.call("pose", 0.0, false, .13)
-	if not response.is_empty():
-		game.sound.speak("neighbor_%s_%s" % [response, voice])
-	elif not friday.campaign.reputation.denied_greeting(person.settlement, id):
-		var cue := str({"to_work":"work", "work_errand":"work", "off_shift":"home", "visit":"visit"}.get(trip.kind, "street"))
-		game.sound.speak("walk_%s_%s" % [voice, "debt" if not owed.is_empty() else cue])
-	game._open("street_talk", "НА УЛИЦЕ", person.name, greeting + " " + line, rows)
-	game._save()
-	return true
+	if _is_host(id):
+		return conversations.open(id, str(friday.population.people[id].home_id), {}, true)
+	return conversations.open(id, area, actors[id])
+
+
+func _is_host(id: String) -> bool:
+	return (not id.is_empty() and friday.region != null and friday.region.home_resident != null
+		and friday.region.home_resident.host_id == id)
 
 
 func _start_conflict(id: String) -> void:
@@ -730,64 +939,9 @@ func _start_conflict(id: String) -> void:
 
 func _local_voice(id: String) -> String:
 	var person: Dictionary = friday.population.current_profile(id)
-	var first := str(person.name).get_slice(" ", 0)
-	var women: bool = first in friday.population.FEMALE or first in ["Галина", "Мария", "Варвара"]
+	var women := Wardrobe.is_woman(person)
 	var voices := ["baya", "kseniya"] if women else ["aidar", "eugene"]
 	return voices[posmod(id.hash(), voices.size())]
-
-
-func _story(id: String) -> void:
-	var p: Dictionary = friday.population.current_profile(id)
-	var place := str(p.settlement)
-	if place not in ["brod", "yar", "plyos", "log", "bereg"]:
-		place = "village"
-	if place == "plyos":
-		place = "ples"
-	var lines: Array = preload("res://audio/neighbourhood_lines.json").data[place]
-	var voice := _local_voice(id)
-	var index := 0 if voice in ["aidar", "baya"] else 1
-	var crew := PackedStringArray()
-	for contact: String in p.acquaintances.slice(0, 2):
-		var known: Dictionary = friday.population.current_profile(contact)
-		if not known.is_empty():
-			crew.append(str(known.name))
-	var body := str(p.past) + " " + str(p.concern) + "\n\n«" + str(lines[index]) + "»"
-	if not crew.is_empty():
-		body += "\nС кем видится: " + ", ".join(crew)
-	game.sound.speak("neighbor_%s_%s" % [place, voice])
-	game._open("street_story", str(p.address), str(p.name), body, [["Попрощаться", game._close]])
-
-
-func _help(id: String, bus: bool, kin: String) -> void:
-	var now := int(friday.absolute_minute)
-	var day := floori(float(now) / 1440.0)
-	var memory: Dictionary = memories[id]
-	if int(memory.last_help) == day:
-		return
-	if bus and not friday.campaign.ledger.transfer("hero", id, 40, "bus_fare"):
-		game.hud.message("На проезд не хватило денег.")
-		return
-	var kind := "street_fare" if bus else "street_phone"
-	memory.last_help = day
-	friday.population.observe(kind, area, now, [id])
-	var relations: Dictionary = game.dinner.state.get_or_add("relations", {})
-	var relation: Dictionary = relations.get_or_add(
-		id, {"trust": 0, "resentment": 0, "fear": 0, "obligation": 0}
-	)
-	relation.trust = int(relation.get("trust", 0)) + 3
-	var reply := (
-		"Теперь на автобус хватит. Спасибо, вернусь домой засветло."
-		if bus
-		else "Гудки. «Это я. Жди, скоро подойду». На экране имя: %s." % kin
-	)
-	game._open(
-		"street_help",
-		"НА УЛИЦЕ",
-		friday.population.current_profile(id).name,
-		reply,
-		[["До встречи", game._close]]
-	)
-	game._save()
 
 
 func _debt(id: String) -> Dictionary:
@@ -797,57 +951,118 @@ func _debt(id: String) -> Dictionary:
 	return {}
 
 
-func _repay(id: String, contract: String, amount: int) -> void:
-	var now := int(friday.absolute_minute)
-	var paid: int = friday.campaign.ledger.repay(contract, "hero", amount, now)
-	var reply := "Пересчитай ещё раз. Тут не хватает."
-	if paid > 0:
-		friday.phone.advance(now)
-		friday.population.observe("street_debt_repaid", area, now, [id])
-		reply = "Все на месте, спасибо. Снимаю напоминание."
-		game._save()
-	game._open(
-		"street_credit",
-		"НА УЛИЦЕ",
-		friday.population.current_profile(id).name,
-		reply,
-		[["До встречи", game._close]]
-	)
+func _elsewhere() -> Dictionary:
+	var busy := {}
+	for body: Node3D in get_tree().get_nodes_in_group("conflict_residents"):
+		if body.is_queued_for_deletion() or not body.is_visible_in_tree():
+			continue
+		var id := str(body.get_meta("resident_id", ""))
+		if not id.is_empty() and actors.get(id, {}).get("actor") != body:
+			busy[id] = true
+	return busy
 
 
-func _borrow(id: String) -> void:
-	var person: Dictionary = friday.population.current_profile(id)
-	var now := int(friday.absolute_minute)
-	var relation: Dictionary = game.dinner.state.get("relations", {}).get(id, {})
-	var reply: String
-	if not _debt(id).is_empty():
-		reply = "Сперва верни предыдущие."
-	elif friday.hygiene.refuses_credit():
-		reply = "Давай сперва домой, в душ. О деньгах потом поговорим."
-	elif (
-		friday.campaign.progress.distrust.has(id)
-		or game.dinner.state.get("personal_distrust", {}).has(id)
-		or friday.campaign.reputation.denied_greeting(person.settlement, id)
-		or contacts.heard_trouble(id, now)
-	):
-		reply = "После твоих историй даже не спрашивай."
-	elif friday.campaign.ledger.balance(id) < 500:
-		reply = "Я бы рад. До получки у самого меньше пятисот."
-	elif int(relation.get("trust", 0)) < 3 and absi(id.hash()) % 3 != 0:
-		reply = "Мы только поздоровались. Сначала познакомимся нормально."
-	else:
-		var contract: String = friday.campaign.ledger.issue(
-			id, "hero", "neighbor", 500, now, {"site": area}
-		)
-		if contract.is_empty():
-			reply = "Сегодня деньгами не выручу."
-		else:
-			friday.campaign.ledger.state.contracts[contract].meeting = str(person.home_id)
-			game.dinner.state.get_or_add("npc_phone_names", {})[id] = person.name
-			friday.phone.advance(now)
-			var where: Vector3 = game.player.global_position
-			friday.phone.remember_where(id, area, id, "last_seen", [where.x, where.y, where.z])
-			friday.population.observe("street_credit_issued", area, now, [id])
-			reply = "Держи пятьсот. Забей мой номер, сейчас тебе наберу. Через два дня вернёшь."
-	game._open("street_credit", "НА УЛИЦЕ", person.name, reply, [["До встречи", game._close]])
-	game._save()
+func _unavailable(id: String) -> bool:
+	return friday.conflict != null and friday.conflict.incidents.unavailable(id)
+
+
+func _indoor(delta: float) -> void:
+	var local := str({"home": "valentina", "office": "boss", "club": "olya"}.get(friday.room, ""))
+	if local.is_empty() or not friday.cast.has(local):
+		_room_actor = ""
+		return
+	var actor: Node3D = friday.cast[local]
+	var id := str(actor.get_meta("resident_id", local))
+	if not actor.is_visible_in_tree() or _unavailable(id) or friday.conflict.covers(id):
+		return
+	var offset: Vector3 = game.player.global_position - actor.global_position
+	offset.y = .0
+	var first := _room_actor != local
+	_room_actor = local
+	if first:
+		actor.call("hold", {"boss": "receipt", "olya": "phone"}.get(local, ""))
+		actor.call("gesture", {"valentina": "wave", "boss": "nod", "olya": "shrug"}[local])
+		actor.call("personality", id, {"valentina": 54, "boss": 51, "olya": 28}[local])
+	if offset.length_squared() > .09 and offset.length_squared() < 32.0:
+		var target := atan2(-offset.x, -offset.z)
+		actor.rotation.y = rotate_toward(actor.rotation.y, target, delta * (2.3 if local == "boss" else 3.55))
+	actor.call("pose", .0, false, delta)
+
+
+func _dress_for_weather() -> void:
+	var rain: bool = game.raining and not game.snow_season
+	for id: String in actors:
+		var person: Node3D = actors[id].actor
+		if bool(person.get_meta("rain", false)) == rain or friday.conflict.covers(id):
+			continue
+		var umbrella: bool = bool(person.get_meta("owns_umbrella", false)) and person.get("_prop_kind") != "parcel"
+		person.set_meta("rain", rain)
+		person.set_meta("soaked", rain and not umbrella)
+		person.call("shelter", rain, umbrella, person.get_meta("canopy", Color("#d1894c")))
+
+
+func _notice(id: String, item: Dictionary) -> void:
+	var actor: Node3D = item.actor
+	if _silence > 0 or not _in_view(actor.global_position) or game.driving or game.mode != "play":
+		return
+	var line := ""
+	var gesture := "nod"
+	var familiar := bool(actor.get_meta("familiar", false))
+	if familiar and memories.get(id, {}).get("fought", false):
+		line = "Обходи меня стороной."
+		gesture = "guard"
+	elif familiar and not _debt(id).is_empty():
+		line = "Артём, деньги с собой?"
+		gesture = "point"
+	elif familiar and circle.state.active.get("recipient") == id:
+		line = "Ты с конвертом?"
+		gesture = "point"
+	elif familiar and not circle.repair_for(id).is_empty():
+		line = "А недостачу кто вернёт?"
+		gesture = "shake"
+	elif familiar and circle.angry(id):
+		line = "Не до тебя мне, Тёма."
+		gesture = "shake"
+	elif familiar:
+		line = "О, Тёма! Как сам?"
+		gesture = "wave"
+	elif actor.get_meta("soaked", false):
+		line = "Может, у вас зонт есть?"
+		gesture = "shrug"
+	elif item.kind == "patrol":
+		line = "На переходе смотрите по сторонам."
+	elif id == "brod.026":
+		line = "На подстанцию? Прямо и налево."
+		gesture = "point"
+	elif item.kind == "regular" and Destinations.REGULARS.has(id):
+		line = Destinations.REGULARS[id][5]
+		gesture = "wave" if actor.get("_prop_kind") != "" else "point"
+	elif item.get("morning", false):
+		line = "Доброе утро!"
+	elif item.kind in ["night", "early"]:
+		line = "Вы тоже на первый рейс?" if item.kind == "early" else "А время не подскажете?"
+	elif item.get("jog", false):
+		line = "Два круга со мной?"
+		gesture = "wave"
+	if not line.is_empty():
+		_say(actor, line, gesture)
+
+
+func _say(actor: Node3D, words: String, gesture: String, expression := "curious") -> void:
+	if _silence > 0 or words.is_empty():
+		return
+	_bubble = Label3D.new()
+	_bubble.text = words
+	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble.fixed_size = true
+	_bubble.font_size = 27
+	_bubble.outline_size = 9
+	_bubble.pixel_size = .00154
+	_bubble.modulate = Color("#fff2cc")
+	_bubble.outline_modulate = Color("#102b35")
+	_bubble.position.y = 1.58 if actor.get_meta("seated", false) else 2.23 if actor.get_meta("rain", false) else 2.01
+	actor.add_child(_bubble)
+	_bubble_time = clampf(1.1 + words.length() * .06, 1.95, 3.6)
+	_silence = _bubble_time + 3.8
+	actor.call("speaking", _bubble_time * .77, expression)
+	actor.call("gesture", gesture)

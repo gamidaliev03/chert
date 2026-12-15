@@ -6,14 +6,14 @@ var _plant_batches := PlantBatches.new()
 const Solids := preload("res://world/prop_solids.gd")
 const STREET_BIRCH := preload("res://art/canon_grove/birch.tscn")
 const RIVER_PINE := preload("res://art/canon_grove/pine.tscn")
-const RIVER_LOD := preload("res://art/canon_grove/distant.gdshader")
+const RIVER_LOD := preload("res://world/brod/grove_lod.gdshader")
 const RIVER_BIRCH_ATLAS := preload("res://art/canon_grove/birch_far.png")
 const RIVER_PINE_ATLAS := preload("res://art/canon_grove/pine_far.png")
 const BILL := preload("res://props/check_folder.glb")
 
 const PALETTE := {
-	"asphalt": "#484e53", "road_patch": "#525759", "road_line": "#a79779",
-	"concrete": "#87908f", "curb": "#a7a298", "joint": "#747b75", "grass": "#717653",
+	"asphalt": "#485060", "road_patch": "#52596a", "road_line": "#eeb35d",
+	"concrete": "#b5aaa0", "curb": "#c2b7aa", "joint": "#747b75", "grass": "#717653",
 	"cream": "#c3a78a", "green": "#82917e", "green_dark": "#657865", "green_light": "#97a18c",
 	"tile": "#91847e", "tile_light": "#a0938b", "enamel": "#873e39", "tin": "#454948",
 	"steel": "#4c5550", "steel_light": "#818681", "glass": "#52615e", "reflection": "#778886",
@@ -34,7 +34,13 @@ const RIVER := preload("res://world/riverback.gd")
 const LAMP_POOL := preload("res://world/lamp_pool.gdshader")
 const BUS_SHELTER := preload("res://world/models/stop_sadovaya.glb")
 const SADOVAYA_YARD := preload("res://art/sadovaya_yard/yard.tscn")
-const WORN_SURFACE := preload("res://world/worn_surface.gdshader")
+const Finishes := preload("res://world/brod/finishes.gd")
+const FINISH := {
+	"concrete": Finishes.PAVING, "apron": Finishes.PAVING, "asphalt": Finishes.ASPHALT,
+	"road_patch": Finishes.PATCH, "road_line": Finishes.STRIPE, "brick": Finishes.BRICK,
+	"bench": Finishes.TIMBER, "wood": Finishes.TIMBER, "wood_light": Finishes.TIMBER,
+	"linen": Finishes.CLOTH
+}
 const WORN_MATERIALS := {
 	"apron": 0.56, "asphalt": 0.48, "concrete": 0.59, "curb": 0.8, "cream": 0.49,
 	"green": 0.59, "green_dark": 0.57, "green_light": 0.61, "terracotta": 0.58,
@@ -42,6 +48,7 @@ const WORN_MATERIALS := {
 	"stone": 0.54, "tile": 0.62, "tile_light": 0.43,
 }
 
+var _garden := preload("res://world/brod/garden_street.gd").new(self)
 var _shapes := {}
 var _materials := {}
 var _mesh_bank := {}
@@ -51,6 +58,13 @@ var _sky: ShaderMaterial
 var _sun: DirectionalLight3D
 var _last_sky_hour := -100.0
 var _cloud := 0.0
+var _mist:=.0
+var _unclouded_fog:=Color.WHITE
+var _unclouded_ambient:=Color.WHITE
+var _unclouded_sun:=Color.WHITE
+var _day:=1.
+var _sheet:=Vector2.ZERO
+var _drizzle:=-1.
 var _season := -1
 var _clear_ambient := 1.0
 var _clear_sun := 1.0
@@ -58,6 +72,7 @@ var _window_colors: Array[StandardMaterial3D] = []
 var _bank: Node3D
 var _street_lamps: Array[OmniLight3D] = []
 var _pool_paint: ShaderMaterial
+var _lamp_pools: Array[MeshInstance3D] = []
 var _pendant_lamps: Array[OmniLight3D] = []
 var _rear_lod: Array[Dictionary] = []
 var _food_props: Node3D
@@ -85,32 +100,45 @@ func _ready() -> void:
 	_street()
 	_restaurant()
 	_distant_landscape()
+	preload("res://world/brod/avenue_trees.gd").group(self)
 	_flush_meshes()
 	_place_table_props()
 	set_hour(17.1)
 
 
 func set_hour(hour: float) -> void:
-	var day := smoothstep(-0.12, 0.36, sin((hour - 6.0) * TAU / 24.0))
-	var dusk := 1.0 - smoothstep(0.02, 0.48, minf(abs(hour - 18.9), abs(hour - 6.15)) / 4.0)
-	var lamplight := 1.0 - smoothstep(0.03, 0.36, day)
-	_env.fog_light_color = Color("#263a4d").lerp(Color("#8b9ca3"), day).lerp(Color("#867987"), dusk * 0.30)
-	_env.ambient_light_color = Color("#8293bb").lerp(Color("#f1dfcb"), day).lerp(Color("#bbb0bf"), dusk * 0.52)
-	_clear_ambient = lerpf(0.42, 0.79, day) + dusk * 0.24
+	var day := Finishes.daylight(hour)
+	var dusk := Finishes.dusk(hour)
+	var lamplight := 1.0 - smoothstep(.12,.70,day)
+	_day=day
+	_unclouded_fog = Color("#263755").lerp(Color("#89b6d9"),day).lerp(Color("#c99683"),dusk*.72)
+	_unclouded_ambient = Color("#829ddb").lerp(Color("#e6d7c4"), day).lerp(Color("#eda8ad"), dusk * 0.30)
+	_clear_ambient = lerpf(.413,.583,day) + dusk * 0.13
 	_pool_paint.set_shader_parameter("intensity", lamplight * 0.8)
+	for pool in _lamp_pools:
+		pool.visible = lamplight>.001
+	if is_inside_tree():
+		get_tree().call_group("brod_haloes","set_visible",lamplight>.001)
+	_garden.set_hour(hour)
 	_bank.set_dusk(1.0 - day)
+	for key in ["asphalt", "concrete", "road_patch", "road_line"]:
+		_material(key).set_shader_parameter("night", lamplight)
 	for lamp in _street_lamps:
 		lamp.light_energy = lamplight * 1.5
 	if absf(hour - _last_sky_hour) >= 0.08:
 		_last_sky_hour = hour
-		_sky.set_shader_parameter("zenith", Color("#19283f").lerp(Color("#8095a3"), day).lerp(Color("#938a9b"), dusk * 0.35))
-		_sky.set_shader_parameter("horizon", Color("#40435a").lerp(Color("#d7c7b9"), day).lerp(Color("#bd9489"), dusk * 0.56))
+		_sky.set_shader_parameter("zenith", Color("#0c183c").lerp(Color("#287ddc"),day).lerp(Color("#644880"),dusk*.66))
+		_sky.set_shader_parameter("horizon", Color("#36486a").lerp(Color("#bbdcfb"),day).lerp(Color("#fc9a69"),dusk*.76))
 		_sky.set_shader_parameter("daylight", day)
 		_sky.set_shader_parameter("dusk", dusk)
-	_clear_sun = lerpf(0.12, 0.74, day)
+		_sky.set_shader_parameter("sun_dir", Finishes.sun_position(hour))
+	_clear_sun = lerpf(.09,.76,day) + dusk*.085
+	_unclouded_sun = Color("#9cabcb").lerp(Color("#ffdfb6"),day).lerp(Color("#ff984c"),dusk*.74)
 	_weather_light()
-	_sun.light_color = Color("#9cabcb").lerp(Color("#ffd2a1"), day)
-	_sun.rotation_degrees = Vector3(lerpf(-19.0, -53.0, day), -46.0 + (hour - 12.0) * 4.0, 0.0)
+	_sun.rotation = Finishes.sun_angles(hour)
+	_bank.set_hour(hour)
+	if is_inside_tree():
+		get_tree().call_group("brod_interiors","daylight",hour)
 	for window in _window_colors:
 		window.emission_energy_multiplier = lerpf(0.73, 0.21, day)
 	for lamp in _pendant_lamps:
@@ -118,8 +146,38 @@ func set_hour(hour: float) -> void:
 
 
 func _weather_light() -> void:
-	_env.ambient_light_energy = _clear_ambient * (1.0 - _cloud * 0.16)
-	_sun.light_energy = _clear_sun * (1.0 - _cloud * 0.53)
+	# A cloud softens the warm key and cools the highlights. Diffuse sky
+	# light keeps faces readable under an overcast sky and at dusk.
+	var veil:=clampf(_cloud*.86+_mist*.51,.0,1.)
+	var milk:=Color("#3b485f").lerp(Color("#beccda"),_day)
+	_env.fog_light_color=_unclouded_fog.lerp(milk,clampf(.57*_cloud+.91*_mist,.0,1.))
+	_env.ambient_light_color=_unclouded_ambient.lerp(Color("#9baacb").lerp(Color("#c9d6ed"),_day),veil*.66)
+	_env.ambient_light_energy=_clear_ambient*(1.0-.085*_cloud+.09*_mist)
+	_sun.light_color=_unclouded_sun.lerp(Color("#c1d5ee"),veil*.57)
+	_sun.light_energy=_clear_sun*(1.0-.585*_cloud)*(1.-.49*_mist)
+	_sun.shadow_opacity=1.-.45*_cloud-.23*_mist
+	_env.fog_depth_begin=lerpf(lerpf(124.,63.,_cloud),10.,_mist)
+	_env.fog_depth_end=lerpf(lerpf(804.,324.,_cloud),81.,sqrt(_mist))
+	_env.fog_density=lerpf(lerpf(.46,.81,_cloud),.975,_mist)
+	_env.fog_sky_affect=.108+.52*_mist
+
+
+func set_atmosphere(fog:float,drift:Vector2,rain:float) -> void:
+	var mist:=clampf(fog,.0,1.)
+	if absf(mist-_mist)>.001 or (mist!=_mist and mist==.0):
+		_mist=mist
+		_sky.set_shader_parameter("sea_mist",_mist)
+		_weather_light()
+	# The sky has no animated cloud pass when clear. Keep it cacheable.
+	if _sheet.distance_squared_to(drift)>.000002:
+		_sheet=drift
+		if _cloud>.001:
+			_sky.set_shader_parameter("cloud_offset",_sheet)
+	if _drizzle!=rain:
+		_drizzle=rain
+		for coating:String in ["asphalt","road_patch","road_line","concrete","curb","bench"]:
+			var surface:ShaderMaterial=_material(coating)
+			surface.set_shader_parameter("brod_drizzle",rain)
 
 
 func set_weather(season: int, wetness: Variant, cloud := -1.0) -> void:
@@ -129,12 +187,15 @@ func set_weather(season: int, wetness: Variant, cloud := -1.0) -> void:
 	Solids.rock_material().set_shader_parameter("wet",float(wet))
 	_sky.set_shader_parameter("cloud_cover", _cloud)
 	_bank.set_weather(season, wet)
-	_env.fog_depth_begin = lerpf(155.0, 75.0, _cloud)
-	_env.fog_depth_end = lerpf(435.0, 285.0, _cloud)
+	_garden.set_weather(season,wet)
+	if is_inside_tree():
+		get_tree().call_group("brod_interiors","weather",wet)
 	var grass: ShaderMaterial = _material("grass")
 	grass.set_shader_parameter("rain", wet)
-	_material("asphalt").set_shader_parameter("rain", wet)
-	_material("concrete").set_shader_parameter("rain", wet * 0.78)
+	for name in ["asphalt", "road_patch", "road_line", "concrete", "curb", "bench"]:
+		var surface: ShaderMaterial = _material(name)
+		surface.set_shader_parameter("rain", wet)
+		surface.set_shader_parameter("snow", float(season == 2))
 	if season == _season:
 		return
 	_season = season
@@ -146,6 +207,7 @@ func set_weather(season: int, wetness: Variant, cloud := -1.0) -> void:
 	var foliage := [Color.WHITE, Color("#eeb66f"), Color("#bfc5b5"), Color("#c9e8ab")]
 	var birch: ShaderMaterial = preload("res://art/canon_grove/birch_foliage.tres")
 	birch.set_shader_parameter("fall", float(season == 1))
+	preload("res://world/brod/avenue_trees.gd").set_season(season)
 	birch.set_shader_parameter("snow", float(season == 2))
 	var pine: ShaderMaterial = preload("res://art/canon_grove/pine_foliage.tres")
 	pine.set_shader_parameter("snow", float(season == 2))
@@ -169,7 +231,8 @@ func _lighting() -> void:
 	_env = Environment.new()
 	var sky_instance := Sky.new()
 	_sky = ShaderMaterial.new()
-	_sky.shader = preload("res://art/canon_sky/valley.gdshader")
+	_sky.shader = preload("res://world/brod/coast_sky.gdshader")
+	_sky.set_shader_parameter("cumulus", Finishes.VIEW)
 	_sky.set_shader_parameter("evening_valley", preload("res://art/canon_sky/evening_valley.jpg"))
 	_sky.set_shader_parameter("ranges_and_bay", preload("res://art/canon_sky/ranges_and_bay.jpg"))
 	sky_instance.sky_material = _sky
@@ -178,9 +241,9 @@ func _lighting() -> void:
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_depth_begin = 145.0
 	_env.fog_depth_end = 435.0
-	_env.fog_density = 0.95
-	_env.fog_sky_affect = 0.0
-	_env.fog_aerial_perspective = 0.92
+	_env.fog_density = .51
+	_env.fog_sky_affect = .108
+	_env.fog_aerial_perspective = .51
 	_env.background_mode = Environment.BG_SKY
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.ambient_light_sky_contribution = 0.0
@@ -190,7 +253,7 @@ func _lighting() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 37.0
+	_sun.directional_shadow_max_distance = 44.0
 	_sun.directional_shadow_split_1 = 0.26
 	add_child(_sun)
 	for daylight in [Color("#ad8862"), Color("#c29a6b"), Color("#ac947d")]:
@@ -209,8 +272,9 @@ func _lighting() -> void:
 
 func _street() -> void:
 	# Continuous ground under the sidewalk, forecourt and traffic lane.
-	_block("grass", Vector3(0, -0.62, 113), Vector3(129, 1, 250), true)
+	_block("grass", Vector3(0, -0.56, 113), Vector3(45, 1, 251), true)
 	_collider(Vector3(0, -0.42, 113), Vector3(45, 0.84, 251))
+	_grade_verges()
 	_block("asphalt", Vector3(9.2, -0.11, 109), Vector3(10.1, 0.14, 243))
 	_block("concrete", Vector3(0.6, -0.11, 108), Vector3(6.7, 0.22, 244))
 	_block("concrete", Vector3(17.0, -0.10, 108), Vector3(4.5, 0.20, 244))
@@ -222,55 +286,78 @@ func _street() -> void:
 		_block("joint", Vector3(0.57, 0.001, z), Vector3(6.65, 0.003, 0.021))
 		_block("joint", Vector3(1.3 if index % 2 else -0.2, 0.002, z - 1.31), Vector3(0.019, 0.004, 2.63))
 		_block("joint", Vector3(4.065, 0.002, z), Vector3(0.16, 0.004, 0.019))
-		if index % 3 == 0:
-			_block("road_line", Vector3(10.30, -0.037, z), Vector3(0.10, 0.004, 3.60))
+		if index % 3 == 0 and absf(z-60.2)>3. and absf(z-192.85)>3.:
+			_block("road_line", Vector3(9.20, -0.037, z), Vector3(0.10, 0.004, 3.60))
 		if index % 5 == 0:
 			_block("road_patch", Vector3(8.3, -0.038, z + 0.2), Vector3(3.7, 0.004, _seed.randf_range(1.2, 3.1)))
 	for index in 7:
 		_block("road_line", Vector3(4.90 + index * 1.32, -0.034, 22.8), Vector3(0.72, 0.008, 2.9))
 		_block("road_line", Vector3(4.90 + index * 1.32, -0.034, 60.20), Vector3(0.72, 0.008, 1.94))
+		for crossing: float in [130.83,152.91,192.85]:
+			_block("road_line", Vector3(5.163 + index * 1.357, -.031, crossing), Vector3(.753,.009,2.612))
 	_block("concrete", Vector3(-6.42, 0.004, 60.19), Vector3(7.75, 0.007, 1.96))
 	_block("road_line", Vector3(6.36, -0.033, 15.2), Vector3(0.09, 0.007, 4.2))
 	_block("road_line", Vector3(9.55, -0.033, 15.2), Vector3(0.09, 0.007, 4.2))
 	_block("road_line", Vector3(7.96, -0.033, 13.1), Vector3(3.22, 0.007, 0.09))
-	_stop(Vector3(2.65, 0, 35.0))
+	_stop(Vector3(3.48, 0, 35.0))
 	_stop(Vector3(16.65, 0, 164.0))
-	_shop(Vector3(-7.5, 0, 55.0), Vector3(8.0, 3.45, 8.0), "apron", "ХЛЕБ", "СВЕЖИЙ  •  8–20")
-	_shop(Vector3(-10.5, 0, 92.0), Vector3(13.0, 4.1, 9.5), "cream", "ДОМ БЫТА", "КЛЮЧИ  •  РЕМОНТ")
-	_shop(Vector3(22.0, 0, 136.0), Vector3(11.0, 4.0, 9.0), "ochre", "АПТЕКА", "С 8:00 ДО 21:00")
-	_apartment(Vector3(-18.4, 0, 6.50), 4, 5, "terracotta")
-	_apartment(Vector3(-11.6, 0, 19), 4, 5, "panel")
-	_apartment(Vector3(25.0, 0, 45), 5, 6, "panel_dark", PI)
-	_apartment(Vector3(26.0, 0, 74), 4, 5, "cream", PI)
-	_apartment(Vector3(-13.0, 0, 116), 5, 6, "panel")
-	_apartment(Vector3(-9.2, 0, 162), 4, 4, "cream")
-	_apartment(Vector3(25.0, 0, 183), 4, 5, "panel", PI)
-	_apartment(Vector3(-8.0, 0, HOME_Z + 8.6), 5, 5, "panel_dark")
-	_shop(Vector3(-7.0, 0, HOME_Z - 0.8), Vector3(5.2, 3.0, 5.0), "green", "САДОВАЯ, 12", "ПОДЪЕЗД  2")
+	_garden.shop(Vector3(-7.5, 0, 55.0), Vector3(8.0, 3.45, 8.0), "apron", "ХЛЕБ", "СВЕЖИЙ  •  8–20")
+	_garden.shop(Vector3(-10.5, 0, 92.0), Vector3(13.0, 4.1, 9.5), "cream", "ДОМ БЫТА", "КЛЮЧИ  •  РЕМОНТ")
+	_garden.shop(Vector3(22.0, 0, 136.0), Vector3(11.0, 4.0, 9.0), "ochre", "АПТЕКА", "С 8:00 ДО 21:00")
+	_garden.house(Vector3(-18.4, 0, 6.50), 4, 5, "terracotta")
+	_garden.house(Vector3(-11.6, 0, 19), 4, 5, "panel")
+	_garden.house(Vector3(25.0, 0, 45), 5, 6, "panel_dark", PI)
+	_garden.house(Vector3(26.0, 0, 74), 4, 5, "cream", PI)
+	_garden.house(Vector3(-13.0, 0, 116), 5, 6, "panel")
+	_garden.house(Vector3(-9.2, 0, 162), 4, 4, "cream")
+	_garden.house(Vector3(25.0, 0, 183), 4, 5, "panel", PI)
+	_garden.house(Vector3(-8.0, 0, HOME_Z + 8.6), 5, 5, "panel_dark")
+	_garden.street()
 	var yard := SADOVAYA_YARD.instantiate() as Node3D
 	add_child(yard)
+	preload("res://world/brod/enamel.gd").apply(yard)
 	yard.position = Vector3(-22.5, .012, 197.3)
 	yard.rotation.y = PI * .5
 	_block("concrete", Vector3(-9.5, -.040, 197.3), Vector3(14.6, .100, 3.92), true)
-	for z in [11.9, 31.0, 62.0, 83.0, 110.0, 151.0, 175.5, 194.0, 214.0]:
+	for z in [11.9, 31.0, 71.91, 83.0, 110.0, 151.0, 175.5, 194.0, 214.0]:
 		_street_birch(Vector3(-3.5, 0, z))
-	for z in [28.6, 53.7, 79.5, 107.0, 126.0, 152.0, 191.3, 217.0]:
+	for z in [21.0, 53.7, 77.88, 107.0, 129.92, 190.06, 221.0]:
 		_street_birch(Vector3(19.6, 0, z))
-	for z in [8.8, 21.1, 48.0, 80.0, 112.0, 144.0, 176.0, 208.0]:
-		_streetlamp(Vector3(3.82, 0.0, z))
+	for z in [6.82, 21.1, 48.0, 80.0, 112.0, 144.0, 176.0, 216.5]:
+		_streetlamp(Vector3(3.82,.0,z))
 	_streetlamp(Vector3(14.90, 0.0, 4.5), -1.0)
-	_streetlamp(Vector3(14.90, 0.0, 28.0), -1.0)
-	_streetlamp(Vector3(27.70, 0.0, -5.35), -1.0)
+	for z in [28.,49.,74.,101.,137.,157.,179.,203.,222.]:
+		_streetlamp(Vector3(14.90,0.,z),-1.)
+	_streetlamp(Vector3(23.541, -.143, -6.174), -1.0)
 	for index in 43:
 		var x := -3.15 if index % 2 else 18.65
 		var z := _seed.randf_range(10.0, 220.0)
 		_tuft(Vector3(x + _seed.randf_range(-0.4, 0.4), 0, z), _seed.randf_range(0.45, 0.90))
-	_fence(Vector3(-4, 0, 75), 14.0, 0.82, true)
-	_fence(Vector3(-4, 0, 139), 18.0, 0.82, true)
+	_fence(Vector3(-4,0,74.85),7.30,.82,true)
+	_fence(Vector3(-4, 0, 137), 12.0, 0.82, true)
 	_bench(Vector3(-2.2, 0, 43.0), PI * 0.5, false)
 	_bench(Vector3(-2.2, 0, 199.2), PI * 0.5, false)
-	_street_sign(Vector3(3.25, 0, 199.4), "УЛ. САДОВАЯ")
 	_street_sign(Vector3(3.14, 0, 26.6), "СОЛНЕЧНЫЙ БРОД")
+
+
+func _grade_verges() -> void:
+	# Sadovaya stands 19 cm above the streamed grass. Join both surfaces
+	# with traversable slopes, including the corners at either end.
+	var strip := preload("res://world/brod/block_mesh.gd").new()
+	var center := Vector3(0.,0.,113.)
+	var corners := [Vector3(-1.,0.,-1.),Vector3(1.,0.,-1.),Vector3(1.,0.,1.),Vector3(-1.,0.,1.)]
+	var inner := Vector3(22.499,0.,125.499)
+	var outer := Vector3(24.,0.,127.)
+	for i in 4:
+		var c: Vector3 = corners[i]
+		var d: Vector3 = corners[(i+1)%4]
+		var a := center+c*inner-Vector3.UP*.003
+		var b := center+d*inner-Vector3.UP*.003
+		var z := center+d*outer-Vector3.UP*.194
+		var w := center+c*outer-Vector3.UP*.194
+		var n := (b-a).cross(z-a).normalized()
+		strip.quad(a,b,z,w,n,0,Vector2.ONE,Color.WHITE,.0,true)
+	strip.finish(self,_material("grass"))
 
 
 func _restaurant() -> void:
@@ -461,7 +548,11 @@ func _interior() -> void:
 	_block("tin", Vector3(-5.54, 1.25, -1.25), Vector3(0.49, 0.26, 0.39))
 	_block("glass", Vector3(-5.28, 1.30, -1.24), Vector3(0.025, 0.12, 0.26))
 	_block("paper", Vector3(-5.49, 1.387, -1.37), Vector3(0.16, 0.016, 0.105))
-	_sign("КАССА", Vector3(-5.77, 2.36, -0.46), 0.012, Color("#dac5a3"), 31)
+	_block("wood",Vector3(-6.174,2.36,-.621),Vector3(.134,.559,1.727))
+	_block("green_dark",Vector3(-6.103,2.36,-.621),Vector3(.022,.498,1.654))
+	var desk := _sign("КАССА",Vector3(-6.078,2.36,-.621),.011,Color("#ffeed2"),31)
+	desk.rotation.y = PI*.5
+	desk.double_sided = false
 	_service_window()
 	_coat_rack(Vector3(-1.37, 0, 5.28))
 	_menu_board()
@@ -624,74 +715,26 @@ func _downpipe(point: Vector3) -> void:
 		_block("steel_light", point + Vector3(0, y, 0.015), Vector3(0.13, 0.061, 0.13))
 
 
-func _shop(point: Vector3, size: Vector3, paint: String, headline: String, hours: String) -> void:
-	_remember_building(point, size.x, size.z)
-	_block(paint, point + Vector3(0, size.y / 2.0, 0), size, true, true)
-	_block("tin", point + Vector3(0, size.y + 0.14, 0), size * Vector3(1.044, 0.055, 1.072), false, true)
-	var front := point + Vector3(0, 0, size.z / 2.0)
-	_block("apron", front + Vector3(-size.x * 0.22, 1.12, 0.037), Vector3(1.21, 2.24, 0.10))
-	_block("glass", front + Vector3(-size.x * 0.22, 1.63, 0.095), Vector3(0.94, 0.86, 0.032))
-	_block("gold", front + Vector3(-size.x * 0.22 + 0.43, 1.14, 0.13), Vector3(0.052, 0.21, 0.072))
-	_block("steel", front + Vector3(size.x * 0.13, 1.44, 0.060), Vector3(size.x * 0.38, 1.19, 0.12))
-	_block("window_a", front + Vector3(size.x * 0.13, 1.44, 0.129), Vector3(size.x * 0.36, 1.07, 0.05))
-	_block("steel", front + Vector3(size.x * 0.13, 1.44, 0.17), Vector3(0.055, 1.10, 0.041))
-	_block("tin", front + Vector3(0, 2.48, 0.43), Vector3(size.x * 0.83, 0.105, 0.91), false, true)
-	_block("enamel", front + Vector3(0, size.y - 0.58, 0.065), Vector3(size.x * 0.79, 0.46, 0.10))
-	_sign(headline, front + Vector3(0, size.y - 0.57, 0.12), 0.013, Color("#efddbc"), 28)
-	_sign(hours, front + Vector3(size.x * 0.13, 1.43, 0.171), 0.007, Color("#382c22"), 20)
-	_block("stone", point + Vector3(0, 0.15, 0), Vector3(size.x * 1.015, 0.31, size.z * 1.03))
-
-
-func _apartment(point: Vector3, stories: int, bays: int, paint: String, yaw := 0.0) -> void:
-	const PITCH := 2.03
-	var width := float(bays) * PITCH + 0.85
-	_remember_building(point, width, 7.12)
-	var height := float(stories) * 2.65 + 0.55
-	var spin := Basis(Vector3.UP, yaw)
-	_mesh_stamp("box", paint, point + Vector3(0, height * 0.5, 0), Vector3(width, height, 7.12), spin, true)
-	_collider(point + Vector3(0, height * 0.5, 0), Vector3(width, height, 7.12), spin)
-	_mesh_stamp("box", "tin", point + Vector3(0, height + 0.06, 0), Vector3(width + 0.27, 0.19, 7.36), spin, true)
-	for floor_index in stories:
-		var y := 1.73 + float(floor_index) * 2.65
-		_mesh_stamp("box", "joint", point + spin * Vector3(0, y + 0.95, 3.568), Vector3(width, 0.024, 0.022), spin)
-		for bay in bays:
-			var x := (float(bay) - (float(bays) - 1.0) / 2.0) * PITCH
-			var window_color := "glass"
-			if (floor_index * 5 + bay * 2) % 7 < 2:
-				window_color = ["window_a", "window_b", "window_c"][(floor_index + bay) % 3]
-			for wall_side in [-1.0, 1.0]:
-				var window := point + spin * Vector3(x, y, wall_side * 3.59)
-				_mesh_stamp("box", "cream", window, Vector3(1.26, 1.32, 0.07), spin)
-				_mesh_stamp("box", window_color, window + spin * Vector3(0, 0.0, wall_side * 0.046), Vector3(1.12, 1.18, 0.045), spin)
-				_mesh_stamp("box", "cream", window + spin * Vector3(-0.12, 0, wall_side * 0.076), Vector3(0.053, 1.18, 0.035), spin)
-				_mesh_stamp("box", "tile_light", window + spin * Vector3(0, -0.66, wall_side * 0.08), Vector3(1.37, 0.08, 0.14), spin)
-			if (bay == 0 or bay == bays - 1) and floor_index > 0:
-				var pad := point + spin * Vector3(x, y - 0.67, 3.91)
-				_mesh_stamp("box", "tile_light", pad, Vector3(1.64, 0.15, 0.91), spin, true)
-				_mesh_stamp("box", "panel_dark", pad + spin * Vector3(0, 0.37, 0.43), Vector3(1.64, 0.64, 0.07), spin)
-	_mesh_stamp("box", "tin", point + spin * Vector3(0, 1.05, 3.599), Vector3(1.12, 2.09, 0.1), spin)
-	_mesh_stamp("box", "roof_green", point + spin * Vector3(0, 2.41, 3.94), Vector3(1.87, 0.16, 0.95), spin, true)
-	_mesh_stamp("box", "brick", point + spin * Vector3(width / 3.0, height + 0.47, -0.81), Vector3(0.75, 0.83, 0.91), spin, true)
-
-
 func _stop(point: Vector3) -> void:
 	var shelter: Node3D = BUS_SHELTER.instantiate()
+	preload("res://world/brod/enamel.gd").apply(shelter)
 	shelter.position = point
 	add_child(shelter)
 	_collider(point + Vector3(0.63, 1.15, 0), Vector3(0.11, 2.30, 2.85))
 	_collider(point + Vector3(0.12, 0.27, 0), Vector3(0.50, 0.54, 2.48))
 	for z in [-1.4, 1.4]:
 		_collider(point + Vector3(-0.64, 1.19, z), Vector3(0.07, 2.38, 0.07))
-	_sign("ОСТАНОВКА", point + Vector3(0.02, 2.145, 1.505), 0.0085, Color("#e8dfce"), 25)
+	var caption := "АВТОСТАНЦИЯ" if point.z < 60. else "САДОВАЯ"
+	_sign(caption,point+Vector3(.02,2.145,1.505),.007,Color("#ffefd8"),25)
 
 func _streetlamp(point: Vector3, direction := 1.0) -> void:
-	_beam(point, point + Vector3(0, 4.49, 0), 0.13, "steel",false,true)
-	_beam(point + Vector3(0, 4.39, 0), point + Vector3(direction * 0.42, 4.73, 0), 0.081, "steel")
-	_beam(point + Vector3(direction * 0.42, 4.73, 0), point + Vector3(direction * 1.11, 4.77, 0), 0.076, "steel")
-	_block("tin", point + Vector3(direction * 1.19, 4.73, 0.0), Vector3(0.45, 0.16, 0.23))
-	_block("window_b", point + Vector3(direction * 1.23, 4.65, 0.0), Vector3(0.30, 0.038, 0.17))
+	_garden.lamp_post(point,direction)
+	Solids.segment(_physics,point,point+Vector3.UP*3.91,.139)
 	var lamp := OmniLight3D.new()
-	lamp.position = point + Vector3(direction * 1.23, 4.59, 0.0)
+	lamp.position = point + Vector3(direction*1.42,3.61,.0)
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 28.
+	lamp.distance_fade_length = 13.
 	lamp.light_color = Color("#ffc38d")
 	lamp.omni_range = 6.9
 	lamp.omni_attenuation = 1.31
@@ -705,6 +748,7 @@ func _streetlamp(point: Vector3, direction := 1.0) -> void:
 	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pool.position = point + Vector3(direction * 1.67, 0.013, 0.08)
 	add_child(pool)
+	_lamp_pools.append(pool)
 
 func _street_sign(point: Vector3, title: String) -> void:
 	_beam(point, point + Vector3(0, 2.59, 0), 0.065, "steel",false,true)
@@ -745,30 +789,12 @@ func _street_birch(at: Vector3) -> void:
 
 
 func _tree(point: Vector3, size: float) -> void:
-	var yaw := _seed.randf_range(-PI, PI)
-	var bend := Vector3(0.23, 1.95, -0.16).rotated(Vector3.UP, yaw) * size
-	var fork := Vector3(0.39, 3.06, -0.24).rotated(Vector3.UP, yaw) * size
-	var peak := Vector3(0.01, 4.30, 0.02).rotated(Vector3.UP, yaw) * size
-	_beam(point + Vector3.DOWN * 0.08, point + bend, 0.29 * size, "trunk", true,true)
-	_beam(point + bend, point + fork, 0.21 * size, "trunk", true,true)
-	_beam(point + fork, point + peak, 0.12 * size, "trunk",false,true)
-	for index in 7:
-		var azimuth := yaw + TAU * index / 7.0 + _seed.randf_range(-0.25, 0.29)
-		var direction := Vector3(cos(azimuth), 0, sin(azimuth))
-		var branch := point + bend + Vector3.UP * _seed.randf_range(-0.24, 0.60) * size
-		var breast := point + Vector3.UP * _seed.randf_range(2.65, 3.50) * size + direction * 0.79 * size
-		var tip := breast + (direction * _seed.randf_range(0.55, 1.02) + Vector3.UP * _seed.randf_range(0.36, 0.95)) * size
-		_beam(branch, breast, 0.12 * size, "trunk")
-		_beam(breast, tip, 0.069 * size, "trunk")
-		var fork_direction := direction.rotated(Vector3.UP, 0.52)
-		var outer := breast + (fork_direction * 0.80 + Vector3.UP * 0.50) * size
-		_beam(breast, outer, 0.057 * size, "trunk")
-		var green: String = ["leaf_a", "leaf_a", "leaf_c", "leaf_b"][index % 4]
-		var leaves := Vector3(_seed.randf_range(1.22, 1.85), _seed.randf_range(1.16, 1.75), _seed.randf_range(1.42, 1.99)) * size
-		_mesh_stamp("crown", green, tip + Vector3.UP * 0.28 * size, leaves, Basis(Vector3.UP, azimuth), true)
-		_mesh_stamp("crown", "leaf_c" if index % 3 else "leaf_b", outer + Vector3.UP * 0.25 * size, leaves * 0.69, Basis(Vector3.UP, azimuth * 0.48), true)
-	_mesh_stamp("crown", "leaf_b", point + peak + Vector3.UP * 0.26 * size, Vector3(2.16, 1.89, 2.11) * size, Basis(Vector3.UP, yaw), true)
-	_mesh_stamp("crown", "leaf_a", point + fork + Vector3.UP * 0.74 * size, Vector3(2.28, 1.68, 2.06) * size, Basis(Vector3.UP, yaw * 0.74), true)
+	var tree := (RIVER_PINE if point.x<.0 else STREET_BIRCH).instantiate() as Node3D
+	tree.position = point - Vector3.UP*.072
+	tree.rotation.y = _seed.randf_range(-PI,PI)
+	tree.scale = Vector3.ONE * (.64*size)
+	add_child(tree)
+
 
 func _tuft(point: Vector3, size: float) -> void:
 	for index in 3:
@@ -784,19 +810,10 @@ func _distant_landscape() -> void:
 		var setback := 3.7
 		_boulder(Vector3(x,RIVER.near_height(x,setback)-.13,RIVER.near_bank(x)+setback),x*.2,2)
 	# Trees frame the water rather than hiding the bank from the street.
-	for position in [Vector3(17.9, 0, -10.3), Vector3(39.2, 0, -10.4), Vector3(47.8, 0, -6.5), Vector3(-12.6, 0, -9.3)]:
+	for position in [Vector3(20.61, 0, -7.179), Vector3(39.2, 0, -10.4), Vector3(47.8, 0, -6.5), Vector3(-12.6, 0, -9.3)]:
 		var x: float = position.x
-		var depth: float = position.z - RIVER.near_bank(x)
-		position.y = RIVER.near_height(x, depth)
+		position.y = RIVER.sample(x,position.z)
 		_tree(position, _seed.randf_range(0.9, 1.33))
-	for side in [-1, 1]:
-		for index in 15:
-			var z := float(index) * 13.8 - 4.2
-			var x: float = side * _seed.randf_range(31.0, 48.0)
-			if index % 3 == 0:
-				_tree(Vector3(x, -0.12, z), _seed.randf_range(0.75, 1.26))
-			else:
-				_mesh_stamp("crown", "leaf_c", Vector3(x, 0.55, z), Vector3(4.1, 1.43, 2.59), Basis(Vector3.UP, _seed.randf_range(-3.0, 3.0)))
 	_river_grove()
 	for index in 28:
 		var x := -8.0 + index * 2.35
@@ -813,9 +830,14 @@ func _river_grove() -> void:
 	for index in 99:
 		var x := _seed.randf_range(-224.0, 224.0)
 		var depth := _seed.randf_range(13.0, 93.0)
-		var y := RIVER.far_surface_height(x, depth) - 0.83
+		# Keep the river trail and the railway free of trunk collisions.
+		if absf(x+45.)<3.51 or absf(x-42.6)<6.51:
+			x += 7.618 if x>0. else -4.77
 		var z := RIVER.far_bank(x) - depth
 		var former_scale := _seed.randf_range(0.71, 1.65)
+		if RIVER.north_town(Vector2(x,z)) or RIVER.near_track(Vector2(x,z)):
+			continue
+		var y := RIVER.sample(x,z)-.96
 		Solids.segment(_physics, Vector3(x, y, z), Vector3(x - 0.31, y + 3.19 * former_scale, z), 0.15 * former_scale)
 		var pine := index % 5 in [1, 4]
 		var planted := Vector3(x, y + 0.76, z)
@@ -839,8 +861,40 @@ func _river_grove() -> void:
 			pose.origin.y += (8.4 if pine else 7.8) * pose.basis.y.length()
 			var group: Array = pines if pine else birches
 			group.append(pose)
+	_ridge_groups(birches,pines)
 	_river_tree_billboards(birches, false)
 	_river_tree_billboards(pines, true)
+
+
+func _ridge_groups(birches: Array,pines: Array) -> void:
+	# Use the surveyed ridge, rather than a second, opaque mountain shell.
+	# Mipmapped tree silhouettes share the two existing draws along the river.
+	var grove := RandomNumberGenerator.new()
+	grove.seed = 41871
+	for i in 54:
+		var middle := grove.randf_range(-217.,218.)
+		var band := grove.randf_range(69.,241.)
+		for j in 11:
+			var x := middle+grove.randfn(.0,11.48)
+			var depth := band+grove.randfn(.0,8.24)
+			if absf(x-42.6)<8.7 or absf(x+45.)<3.5 or depth<56.:
+				continue
+			var z := RIVER.far_bank(x)-depth
+			var ground := RIVER.sample(x,z)
+			var pine := i%4!=0 or j%3==1
+			var size := grove.randf_range(.477,.998) if j<5 else grove.randf_range(.257,.548)
+			var base := Vector3(x,ground-.253,z)
+			var height := 8.4 if pine else 7.8
+			var at := base+Vector3.UP*height*size
+			var pose := Transform3D(Basis(Vector3.UP,grove.randf_range(.0,TAU)).scaled(Vector3.ONE*size),at)
+			if RIVER.north_town(Vector2(x,z)) or RIVER.near_track(Vector2(x,z)):
+				continue
+			if j<5 and size>.65:
+				Solids.segment(_physics,base,base+Vector3.UP*3.12,.23*size)
+			if pine:
+				pines.append(pose)
+			else:
+				birches.append(pose)
 
 
 func _river_tree_billboards(poses: Array, pine: bool) -> void:
@@ -852,9 +906,10 @@ func _river_tree_billboards(poses: Array, pine: bool) -> void:
 	_track_river_lod(paint, pine)
 	var mesh := QuadMesh.new()
 	mesh.size = Vector2.ONE * (16.8 if pine else 15.6)
-	_plant_batches.add(self, mesh, null, poses, [], paint, false)
-	var batch: MultiMeshInstance3D = get_child(get_child_count() - 1)
-	batch.extra_cull_margin = 9.0
+	var batch := preload("res://world/brod/bank_trees.gd").new()
+	batch.name = "RiverPines" if pine else "RiverBirches"
+	batch.configure(RIVER_PINE if pine else STREET_BIRCH,mesh,paint,poses)
+	add_child(batch)
 
 
 func _track_river_lod(paint: ShaderMaterial, pine: bool) -> void:
@@ -882,8 +937,7 @@ func _dock(x: float) -> void:
 func _beam(start: Vector3, finish: Vector3, width: float, coat: String, shadow := false, solid := false) -> void:
 	var axis := finish - start
 	var direction := axis.normalized()
-	var side := Vector3.FORWARD.cross(direction).normalized()
-	var basis := Basis(side, direction, side.cross(direction))
+	var basis := Basis(Quaternion(Vector3.UP,direction))
 	_mesh_stamp("cylinder", coat, start.lerp(finish, 0.5), Vector3(width, axis.length(), width), basis, shadow)
 	if solid:
 		Solids.segment(_physics,start,finish,width)
@@ -891,8 +945,9 @@ func _beam(start: Vector3, finish: Vector3, width: float, coat: String, shadow :
 
 func _sign(title: String, point: Vector3, scale_factor: float, tint: Color, font_size: int) -> Label3D:
 	var label := Label3D.new()
-	# At 720p a smaller glyph has no readable vertical pixel left past this distance.
-	label.visibility_range_end = maxf(30.0, scale_factor * font_size * 620.0)
+	label.font = preload("res://ui/fonts/GolosText.ttf")
+	# The lettering falls below a few screen pixels at this range.
+	label.visibility_range_end = maxf(30.,scale_factor*font_size*154.)
 	label.position = point
 	label.font_size = font_size
 	label.pixel_size = scale_factor
@@ -956,17 +1011,10 @@ func _prop(parent: Node3D, primitive: String, coat: String, point: Vector3, size
 func _material(coat: String) -> Material:
 	if _materials.has(coat):
 		return _materials[coat]
-	if WORN_MATERIALS.has(coat):
-		var paint := ShaderMaterial.new()
-		if coat == "grass":
-			paint.shader = preload("res://art/canon_sky/season_ground.gdshader")
-			paint.set_shader_parameter("soil", preload("res://art/canon_sky/road_verge.webp"))
-			paint.set_shader_parameter("painted_base", true)
-		else:
-			paint.shader = WORN_SURFACE
-			paint.set_shader_parameter("weathering", WORN_MATERIALS[coat])
-		paint.set_shader_parameter("paint", Color(PALETTE[coat]))
-		_materials[coat] = paint
+	if coat == "grass":
+		_materials[coat] = Finishes.meadow(true)
+	elif WORN_MATERIALS.has(coat) or FINISH.has(coat):
+		_materials[coat] = Finishes.surface(Color(PALETTE[coat]), FINISH.get(coat, Finishes.PLASTER), WORN_MATERIALS.get(coat, .64))
 	else:
 		var surface := StandardMaterial3D.new()
 		surface.albedo_color = Color(PALETTE[coat])

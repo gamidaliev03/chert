@@ -33,6 +33,7 @@ const TOWN_COATS := {
 }
 const FOREST_TYPES := ["forest", "canopy", "light_leaf", "needle"]
 
+var _civic := preload("res://world/brod/civic_places.gd").new()
 var _cube := BoxMesh.new()
 var _roof := PrismMesh.new()
 var _leaf := SphereMesh.new()
@@ -118,7 +119,7 @@ func build(tile: Vector2i, parent: Node3D, parcels: Array, roads: Array, terrain
 
 func _roadside_tree(parent: Node3D, at: Vector3, index: int) -> void:
 	var tree: Node3D = (AUTHORED_PINE if index % 4 in [1, 2] else AUTHORED_BIRCH).instantiate()
-	tree.position = at
+	tree.position = at-Vector3.UP*.126
 	tree.rotation.y = float(index) * 1.61
 	tree.scale = Vector3.ONE * (0.76 + float(index % 5) * 0.09)
 	parent.add_child(tree)
@@ -178,7 +179,9 @@ func _groves(tile: Vector2i, parcels: Array, roads: Array) -> void:
 			continue
 		if local.x > -24.0 and local.x < 112 and local.y > 217 and local.y < 309:
 			continue
-		var ground := _terrain.surface(local.x, local.y)
+		var ground := maxf(_terrain.surface(local.x, local.y),Terrain.LOCAL_RIVER.sample(local.x,local.y))
+		if Terrain.LOCAL_RIVER.north_town(local) or Terrain.LOCAL_RIVER.near_track(local):
+			continue
 		if ground < 0.48:
 			continue
 		if _occupied(local, parcels, roads, 16.4):
@@ -186,7 +189,7 @@ func _groves(tile: Vector2i, parcels: Array, roads: Array) -> void:
 		var tree_pos := Vector3(local.x, ground - 0.045, local.y)
 		if _rng.randf() < forest_density:
 			var scale_factor := _rng.randf_range(0.76, 2.45)
-			_tree(tree_pos, scale_factor, local.y < -1900.0)
+			_tree(tree_pos-Vector3.UP*(.103*scale_factor), scale_factor, local.y < -1900.0)
 		elif not near_city and slot % 9 == 3:
 			var variant := floori(float(slot)/9.0) % Solids.ROCK_SIZES.size()
 			var yaw := sin(local.x * .13 + local.y * .21) * PI
@@ -202,7 +205,7 @@ func _groves(tile: Vector2i, parcels: Array, roads: Array) -> void:
 			var flank: Vector2 = step[2]
 			var edge := a + flank * (float(step[4]) * 0.58 + 0.92)
 			var y := _terrain.surface(edge.x, edge.y)
-			if y > 0.55:
+			if y > 0.55 and not _occupied(edge,parcels,roads,3.8):
 				_stamp("leaf", "reed", Vector3(edge.x, y + 0.21, edge.y), Vector3(0.58, 0.54, 0.45), 0.6)
 
 
@@ -443,6 +446,7 @@ func _window(at: Vector3, width: float, height: float) -> void:
 
 func _stop(at: Vector3, name: String) -> void:
 	var shell: Node3D = BUS_SHELTER.instantiate()
+	preload("res://world/brod/enamel.gd").apply(shell)
 	shell.position = at + Vector3(2.3, -0.04, -0.72)
 	_current.add_child(shell)
 	_box("lane", at + Vector3(2.31, -0.091, -0.65), Vector3(2.41, 0.071, 3.81))
@@ -481,6 +485,9 @@ func _yard(at: Vector3, name: String, id: String) -> void:
 
 
 func _venue(at: Vector3, info: Dictionary) -> void:
+	if info.id in ["precinct","casino"]:
+		_civic.address(_current,at,info.id)
+		return
 	if info.id == "greenhouse":
 		_greenhouse(at)
 	elif info.id == "island_office":
@@ -585,6 +592,9 @@ func _promenade(at: Vector3, name: String) -> void:
 
 
 func _platform(at: Vector3, name: String) -> void:
+	if at.distance_to(Vector3(39.74,.0,126.))<1.:
+		_civic.platform(_current,at)
+		return
 	_box("lane", at + Vector3(0, 0.06, 0), Vector3(1.92, 0.012, 15.56))
 	_box("paper", at + Vector3(0.88, 0.09, 0), Vector3(0.086, 0.025, 15.66))
 	_box("slate", at + Vector3(-0.68, 2.64, -1.2), Vector3(1.72, 0.13, 6.46))
@@ -832,7 +842,12 @@ func _flush() -> void:
 		_plant_batches.add(_current, mesh, far_mesh, record.poses, record.colors, paint, false)
 
 
+func set_hour(hour: float) -> void:
+	_civic.set_hour(hour)
+
+
 func set_weather(season: int, wet: float) -> void:
+	_civic.set_weather(season,wet)
 	if not is_equal_approx(_wet_ground, wet):
 		_wet_ground = wet
 		for paint: ShaderMaterial in _rural_paints.values():

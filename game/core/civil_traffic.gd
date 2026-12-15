@@ -19,9 +19,28 @@ var _clock := -1.
 var _tracks: Dictionary
 var _sensor := BoxShape3D.new()
 var _calls := {}
+var event_lane := false
+const COURSE := Rect2(1.2,11.5,15.4,213.)
+
+
+func divert(closed: bool) -> void:
+	if event_lane==closed:
+		return
+	event_lane=closed
+	_check=.0
+	if event_lane:
+		for id in fleet.keys():
+			var car:Vector3=fleet[id].body.position
+			if _detour(car):
+				_remove(id,true)
+
+
+func _detour(pos:Vector3) -> bool:
+	return event_lane and COURSE.has_point(Vector2(pos.x,pos.z))
 
 
 func reset(game) -> void:
+	event_lane=false
 	for id in fleet.keys():
 		_remove(id, false)
 	_curves.clear()
@@ -149,6 +168,7 @@ func _select(hero: Vector3, now: float) -> void:
 		if (
 			d2 > VISIBLE * VISIBLE
 			or d2 < SAFE_SPAWN * SAFE_SPAWN
+			or _detour(point)
 			or _visible_from_camera(point)
 			or not _spawn_clear(point, curve, at, run)
 		):
@@ -279,6 +299,12 @@ func _move(item: Dictionary, delta: float, hero: Vector3) -> void:
 		target = minf(target, sqrt(2. * 4.2 * maxf(0., length - float(item.at))))
 		if _clock < float(item.depart):
 			target = 0.
+	if event_lane:
+		var closure:=_direction(curve,float(item.at))
+		for m:float in [1.,3.,6.,9.,13.]:
+			if _detour(body.position+closure*m):
+				target=minf(target,sqrt(2.*4.5*maxf(0,m-3.)))
+				break
 	var remaining := INF
 	if not item.calls.is_empty():
 		if item.stop < 0:
@@ -303,7 +329,7 @@ func _move(item: Dictionary, delta: float, hero: Vector3) -> void:
 		if docking:
 			hop = remaining
 	var next := minf(length, old_at + hop) if body.kind == "bus" else fposmod(old_at + hop, length)
-	if hop > 0.0 and not _can_occupy(body, curve, next):
+	if hop > 0.0 and (_detour(curve.sample_baked(next)) or not _can_occupy(body, curve, next)):
 		item.halt = "queue"
 		next = old_at
 		hop = 0.

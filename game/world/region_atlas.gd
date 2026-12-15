@@ -41,10 +41,12 @@ const CENTRAL_RIVER := [
 	Vector2(0.407, 0.828), Vector2(0.389, 0.875), Vector2(0.389, 0.910),
 ]
 
+# Keep the river west of Yar's quay, workers' cottages and cold store.
+# The same controls project the water on the atlas and carve its terrain.
 const WEST_GORGE := [
 	Vector2(0.196, 0.102), Vector2(0.169, 0.144), Vector2(0.155, 0.204),
-	Vector2(0.144, 0.267), Vector2(0.153, 0.320), Vector2(0.138, 0.366),
-	Vector2(0.111, 0.395), Vector2(0.102, 0.445), Vector2(0.115, 0.484),
+	Vector2(0.144, 0.267), Vector2(0.145, 0.320), Vector2(0.128, 0.366),
+	Vector2(0.111, 0.395), Vector2(0.102, 0.445), Vector2(0.095, 0.484),
 	Vector2(0.101, 0.525), Vector2(0.074, 0.560), Vector2(0.040, 0.596),
 ]
 
@@ -66,7 +68,7 @@ const LANDMARKS := {
 	"bridge_north": {"uv": Vector2(0.456, 0.518), "kind": "bridge", "name": "Верхний мост"},
 	"bridge_south": {"uv": Vector2(0.411, 0.748), "kind": "bridge", "name": "Южный мост"},
 	"snow_pass": {"uv": Vector2(0.533, 0.105), "kind": "ridge", "name": "Снежный перевал"},
-	"west_gorge": {"uv": Vector2(0.144, 0.273), "kind": "gorge", "name": "Западное ущелье"},
+	"west_gorge": {"uv": Vector2(0.159, 0.273), "kind": "gorge", "name": "Западное ущелье"},
 	"marsh_yard": {"uv": Vector2(0.755, 0.228), "kind": "yard", "name": "Двор у болот"},
 	"orchards": {"uv": Vector2(0.635, 0.618), "kind": "orchard", "name": "Южные сады"},
 	"south_promenade": {"uv": Vector2(0.328, 0.876), "kind": "pier", "name": "Южная набережная"},

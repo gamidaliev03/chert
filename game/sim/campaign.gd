@@ -18,7 +18,7 @@ const SERVICES := {
 const SHIFT_INCOME := {
 	"taxi": 700, "bus": 650, "ambulance": 900, "fishing": 550, "courier": 620,
 }
-const REGIONAL_MISSIONS := ["m07", "m08", "m09", "m10", "m11"]
+const REGIONAL_MISSIONS := ["m07", "m08", "m09", "m10", "m11", "depot", "fish", "linen"]
 
 var state: Dictionary
 var progress: Dictionary
@@ -53,10 +53,28 @@ func advance(minute: int) -> bool:
 	if progress.employed:
 		_update_office_calls(minute)
 	if minute >= FIRST_DEADLINE:
-		_finish_intro()
+		if not progress.has("overtime") or intro_requirements().values().count(true)==3:
+			_finish_intro()
+			if progress.intro=="passed":
+				progress.signed_at=minute
 	return true
 
+# Missing the 08:00 meeting is a real outcome in the campaign model.
+# The playable city offers a make-up shift without replacing the run.
+func continue_late() -> bool:
+	if progress.intro!="failed" or progress.ending!="month_employee":
+		return false
+	progress.overtime=_minute()
+	progress.intro="active"
+	progress.ending=""
+	return true
+
+
 func apply(action: String, detail: String = "") -> bool:
+	if action == "resume_free_play" and progress.ending == "ordinary":
+		progress.ordinary_seen = true
+		progress.ending = ""
+		return true
 	if action == "resume_free_play" and progress.ending == "reputation":
 		progress.ending = ""
 		progress.reputation_seen = true
@@ -101,7 +119,7 @@ func apply(action: String, detail: String = "") -> bool:
 			progress.caught = true
 			return true
 		"dock_payment":
-			return _dock_payment()
+			return _dock_payment(detail == "passenger_fund")
 		"board":
 			if not can_board() or progress.boarded:
 				return false
@@ -129,6 +147,7 @@ func finish_shift(job: String, receipt: String) -> bool:
 		return false
 	if not ledger.transfer("jobs", "hero", int(SHIFT_INCOME[job]), job):
 		return false
+	ledger.tip(int(SHIFT_INCOME[job]),job)
 	var day: int = int(state.day)
 	var work: Dictionary = progress.jobs
 	work.completed[receipt] = day
@@ -140,7 +159,7 @@ func finish_shift(job: String, receipt: String) -> bool:
 		work.streak = 1
 	work.job = job
 	work.day = day
-	if int(work.streak) >= 4:
+	if int(work.streak) >= 4 and not progress.get("ordinary_seen", false):
 		progress.ending = "ordinary"
 	return true
 
@@ -151,7 +170,9 @@ func complete_mission(id: String, outcome: String) -> bool:
 		return false
 	match id:
 		"m03":
-			if progress.known.size() < 2 or ledger.liability(_minute()) <= 0:
+			# A repaid Friday bill does not erase the signed promise to the twelve guests.
+			var signed: bool = state.get("serial", {}).get("flags", {}).has("invitation") and _made_obligation()
+			if progress.known.size() < 2 or (ledger.liability(_minute()) <= 0 and not signed):
 				return false
 		"m04":
 			if not progress.missions.has("m03"):
@@ -210,6 +231,8 @@ func intro_line() -> String:
 			return "Бригада уехала без тебя. Долг остался, и кое-кто это запомнил."
 		"failed":
 			return "Пятница закончилась. Не успел %s." % ", ".join(missing)
+	if progress.has("overtime"):
+		return "Ключ сдан. Ответь Саньку." if missing.is_empty() else "Подмена без срока. Нужно %s."%", ".join(missing)
 	if missing.is_empty():
 		return "Всё устроено. Итог в субботу, в 08:00. Осталось %s." % _remaining_time()
 	return "До субботы, 08:00, %s. Осталось %s." % [_remaining_time(), ", ".join(missing)]
@@ -294,13 +317,19 @@ func _finish_intro() -> void:
 func _mark_mission(id: String, outcome: String) -> void:
 	progress.missions[id] = {"outcome": outcome, "minute": _minute()}
 
-func _dock_payment() -> bool:
+func _dock_payment(use_passengers := false) -> bool:
 	if int(progress.region_count) < 3 or not progress.missions.has("m06"):
 		return false
 	var remainder: int = 100000 - int(progress.dock_paid)
 	var installment: int = mini(remainder, 50000)
-	if not ledger.transfer("hero", "dock", installment, "dock_package"):
+	var common := mini(installment, ledger.balance("passenger_fund")) if use_passengers else 0
+	var personal := installment - common
+	if installment <= 0 or ledger.balance("hero") < personal:
 		return false
+	if common > 0:
+		ledger.transfer("passenger_fund", "dock", common, "dock_group")
+	if personal > 0:
+		ledger.transfer("hero", "dock", personal, "dock_package")
 	progress.dock_paid += installment
 	return true
 

@@ -337,6 +337,24 @@ func end_life(minute: int, cause: String) -> bool:
 	return true
 
 
+# The playable term and the offline countdown are alternative ways to
+# serve this same case. Only gameplay can shorten the in-world sentence.
+func play_term(minute:int,credit:int) -> bool:
+	if data.prison.is_empty():
+		return false
+	var record:Dictionary=data.prison
+	var file:=str(record.case)
+	var entry:Dictionary=data.cases.get(file,{})
+	if entry.get("status","")!="sentenced" or file!=str(data.active):
+		return false
+	var early:=clampi(credit,0,SENTENCE_GAME_MINUTES-1)
+	record.game_until=maxi(minute+1,int(record.game_until)-early)
+	entry.sentence.credit=early
+	entry.sentence.game_until=record.game_until
+	entry.sentence.played=true
+	return advance(minute,0,int(record.release_unix))
+
+
 func advance(minute: int, qualified_settlements := 0, now := -1) -> bool:
 	if not data.prison.is_empty():
 		if sentence_remaining(now) > 0:

@@ -148,8 +148,14 @@ func buy_regulated(site: String, id: String) -> bool:
 	state.purchases.append({"item": id, "site": site, "from": seller, "brewery": source, "at": _minute()})
 	return true
 
+func has_invitation() -> bool:
+	var run: Dictionary = shared.get("serial", {})
+	return not str(run.get("ending", "")).is_empty() and run.get("history", []).size() >= 15
+
+
 func offer() -> Dictionary:
-	var ready_time: bool = float(state.active_seconds) >= ACTIVE_SECONDS
+	var invitation := has_invitation()
+	var ready_time: bool = invitation or float(state.active_seconds) >= ACTIVE_SECONDS
 	var toured: bool = state.breweries.size() == BREWERIES.size()
 	var reopened: bool = state.deal == "honored" and _minute() - int(state.honored_at) >= 2880
 	var phase := "waiting"
@@ -168,11 +174,29 @@ func offer() -> Dictionary:
 		text = "Мэр принял бумаги. Следующее собрание через два дня."
 	return {
 		"phase": phase, "line": text, "active_seconds": float(state.active_seconds),
-		"needed_seconds": maxf(0.0, ACTIVE_SECONDS - float(state.active_seconds)),
+		"needed_seconds": 0.0 if invitation else maxf(0.0, ACTIVE_SECONDS - float(state.active_seconds)),
+		"invitation": invitation,
 		"visited": state.breweries.keys(), "filed": state.handed_over.duplicate(),
 		"local_ready": reputation.local_requirements_met(SETTLEMENT), "monopoly": state.monopoly,
 		"treasury": ledger.balance(DISTRIBUTOR), "fund": ledger.balance(PAYROLL_ACCOUNT),
+		"shortfall": payroll_shortfall(),
 	}
+
+
+func payroll_shortfall() -> int:
+	if state.payroll.get("status", "") == "reserved":
+		return 0
+	return maxi(0, payroll_total() - ledger.balance(DISTRIBUTOR))
+
+
+func contribute_wages() -> bool:
+	# Several honest rounds may drain the distributor. Never draw an
+	# advance implicitly, nor let a repeated press overpay the balance.
+	if str(offer().phase) not in ["open", "accepted"]:
+		return false
+	var gap := payroll_shortfall()
+	return gap > 0 and ledger.transfer("hero", DISTRIBUTOR, gap, "kunis_payroll_contribution")
+
 
 func accept_deal() -> bool:
 	if offer().phase != "open":
@@ -194,24 +218,28 @@ func verify_brewery(id: String) -> bool:
 	return true
 
 func resolve(outcome: String) -> bool:
-	if state.deal != "accepted" or float(state.active_seconds) < ACTIVE_SECONDS:
+	if state.deal != "accepted" or (float(state.active_seconds) < ACTIVE_SECONDS and not has_invitation()):
 		return false
-	if not state.notes.has_all(contract_sites()) or outcome not in ["honor", "betray"]:
+	if not state.notes.has_all(contract_sites()) or outcome not in ["honor", "waive", "betray"]:
 		return false
 	if outcome == "betray" and not reputation.local_requirements_met(SETTLEMENT):
 		return false
 	var needed := HONEST_FEE if outcome == "honor" else 0
 	if state.payroll.get("status", "") != "reserved":
 		needed += payroll_total()
+	if outcome == "waive" and ledger.balance(DISTRIBUTOR) >= needed + HONEST_FEE:
+		return false
 	if ledger.balance(DISTRIBUTOR) < needed or not _reserve_payroll():
 		return false
 	if ledger.balance(PAYROLL_ACCOUNT) < payroll_total():
 		return false
 	match outcome:
-		"honor":
+		"honor", "waive":
 			for id: String in contract_sites():
 				ledger.transfer(PAYROLL_ACCOUNT, str(BREWERIES[id].worker), int(BREWERIES[id].wage), "kunis_salary_" + id)
-			ledger.transfer(DISTRIBUTOR, "hero", HONEST_FEE, "brewery_agreement")
+			state.payroll.fee = HONEST_FEE if outcome == "honor" else 0
+			if outcome == "honor":
+				ledger.transfer(DISTRIBUTOR, "hero", HONEST_FEE, "brewery_agreement")
 			_close_payroll("paid")
 			state.deal = "honored"
 			state.honored_at = _minute()

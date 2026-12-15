@@ -378,14 +378,8 @@ def merge_parts(parent, name):
     parts[0].name = name
 
 
-def main():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    GAME.mkdir(parents=True, exist_ok=True)
-    root = bpy.data.objects.new("Sedan", None)
-    bpy.context.collection.objects.link(root)
-    root["body"] = "Седан Солнечного Брода"
-    root["dimensions_m"] = "1.64 × 1.40 × 3.75"
-    ink = {
+def palette():
+    return {
         "paint": material("Эмаль", "707D62", 0.65, 0.14),
         "crease": material("Фаски эмали", "89947A", 0.61, 0.13),
         "deck": material("Капот", "839074", 0.68, 0.13),
@@ -408,6 +402,16 @@ def main():
         "red": material("Задние фонари", "813A35", 0.32, 0.09, 0.04),
         "plate": material("Эмаль номера", "DAD6BC", 0.67, 0.04),
     }
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    GAME.mkdir(parents=True, exist_ok=True)
+    root = bpy.data.objects.new("Sedan", None)
+    bpy.context.collection.objects.link(root)
+    root["body"] = "Седан Солнечного Брода"
+    root["dimensions_m"] = "1.64 × 1.40 × 3.75"
+    ink = palette()
     shell = bpy.data.objects.new("Body", None)
     shell.parent = root
     bpy.context.collection.objects.link(shell)

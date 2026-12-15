@@ -1,11 +1,15 @@
-extends Control
+extends "res://ui/chart.gd"
 
-const INK := Color("#192821")
-const ROAD := Color("#b6a68a")
-const RAIL := Color("#807465")
-const WATER := Color("#7ca2a4")
-const BG := Color("#e8dec4")
-const MARK := Color("#a55e42")
+const ROAD := Color("#fff4d8")
+const FILL := Color("#c5d6ae")
+const EDGE := Color("#738f73")
+const RAIL := Color("#665d55")
+const WATER := Color("#4ba3a7")
+const MARK := Color("#cc4824")
+const NIGHT := Color("#823765")
+const TRANSIT := Color("#23718a")
+const RETAIL := Color("#a15a35")
+const BLOOM := Color("#fbd562")
 
 var bounds: Rect2
 var strokes: Array
@@ -13,6 +17,9 @@ var places: Array
 var player: Vector2
 var destination: String
 var select: Callable
+var yaw := 0.0
+var goal := Vector3.INF
+var start_at := Vector2(.5,.5)
 
 
 func _init(section: Rect2, lines: Array, markers: Array, here: Vector2, target: String, callback: Callable) -> void:
@@ -22,83 +29,116 @@ func _init(section: Rect2, lines: Array, markers: Array, here: Vector2, target: 
 	player = here
 	destination = target
 	select = callback
-	clip_contents = true
-	custom_minimum_size = Vector2(450, 330)
-	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	focus_mode = Control.FOCUS_NONE
+	prepare()
+	custom_minimum_size = Vector2(450,330)
+	if bounds.size.x<1500:
+		base_zoom=1.94
+		var off := Vector2(12,115)
+		if here.is_finite() and here.distance_to(off)>156.0:
+			off=here
+		start_at=(off-bounds.position)/bounds.size
+
+
+func _activate(id:String) -> void:
+	select.call(id)
 
 
 func _draw() -> void:
-	var frame := _frame()
-	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	draw_rect(frame, Color("#dcd0b0"))
-	var font := get_theme_default_font()
-	for line: Dictionary in strokes:
-		var a := _screen(line.start, frame)
-		var b := _screen(line.end, frame)
-		if not frame.grow(6).has_point(a) and not frame.grow(6).has_point(b):
+	var section := _frame()
+	var k := section.size.x/bounds.size.x
+	var card := Rect2(Vector2.ZERO,size)
+	draw_rect(card,FILL)
+	# The grid stays anchored to world metres when zooming.
+	var lines := 50 if k>1.25 else (100 if k>.5 else 250)
+	var every := float(lines)*k
+	var zero := _screen(Vector2.ZERO,section)
+	var gx := fposmod(zero.x,every)
+	while gx<size.x:
+		draw_line(Vector2(gx,0),Vector2(gx,size.y),Color(EDGE,.32),.8)
+		gx+=every
+	var gy := fposmod(zero.y,every)
+	while gy<size.y:
+		draw_line(Vector2(0,gy),Vector2(size.x,gy),Color(EDGE,.32),.8)
+		gy+=every
+	var roads := []
+	for line:Dictionary in strokes:
+		var a := _screen(line.start,section)
+		var b := _screen(line.end,section)
+		if not (Rect2(a,b-a).abs().grow(24).intersects(card)):
 			continue
+		var width := maxf(2,float(line.get("width",0.0))*k)
 		match str(line.kind):
-			"building": draw_rect(Rect2(a, b - a), Color("#c2b294"))
-			"water": draw_line(a, b, WATER, maxf(7.0, float(line.width) * frame.size.x / bounds.size.x), true)
-			"rail": draw_dashed_line(a, b, RAIL, 2.0, 3.0, true)
-			_: draw_line(a, b, ROAD, maxf(1.0, float(line.width) * frame.size.x / bounds.size.x), true)
-	for place: Dictionary in places:
-		var at := _screen(place.at, frame)
-		var selected: bool = place.id == destination
-		var weight: int = int(place.get("weight", 1))
-		draw_circle(at, 5.0 if selected else 3.7, INK)
-		draw_circle(at, 3.5 if selected else 2.2, MARK if selected or weight == 2 else BG)
-		if weight == 2 or selected:
-			_label(font, at, str(place.label), frame)
-	if bounds.has_point(player):
-		var marker := _screen(player, frame)
-		draw_circle(marker, 8.0, Color(0.2, 0.49, 0.39, 0.3))
-		draw_circle(marker, 4.4, Color("#276c61"))
-		draw_circle(marker, 2.0, BG)
-	var arrow := Vector2(size.x - 26.0, 23.0)
-	draw_string(font, arrow - Vector2(4, 6), "С", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, INK)
-	draw_colored_polygon(PackedVector2Array([arrow, arrow + Vector2(-4, 9), arrow + Vector2(4, 9)]), INK)
-	var metres := 100 if bounds.size.x < 1500.0 else 500
-	var scale := float(metres) * frame.size.x / bounds.size.x
-	var ruler := Vector2(18, size.y - 18)
-	draw_line(ruler, ruler + Vector2(scale, 0), INK, 2)
-	draw_string(font, ruler + Vector2(0, -5), "%d м" % metres, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
-
-
-func _gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	var frame := _frame()
-	var radius := 16.0
-	var chosen := ""
-	for place: Dictionary in places:
-		var distance: float = _screen(place.at, frame).distance_to(event.position)
-		if distance < radius:
-			radius = distance
-			chosen = str(place.id)
-	if not chosen.is_empty():
-		select.call(chosen)
-		accept_event()
-
-
-func _label(font: Font, position: Vector2, title: String, frame: Rect2) -> void:
-	var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-	var at := position + Vector2(7, -6)
-	if at.x + width > frame.end.x:
-		at.x = position.x - width - 7.0
-	if at.y < frame.position.y + 14.0:
-		at.y = position.y + 15.0
-	draw_string_outline(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, BG)
-	draw_string(font, at, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
+			"building":
+				var stamp := Rect2(a,b-a).abs()
+				draw_rect(Rect2(stamp.position+Vector2(1.5,2.5),stamp.size),Color("#9f8966"))
+				draw_rect(stamp,Color("#efd2a5"))
+				if stamp.size.x>7:
+					draw_rect(stamp,Color("#ab8666"),false,1.0)
+			"water":
+				draw_line(a,b,WATER,maxf(6,width),true)
+				draw_line(a,b,Color("#89d4c9"),1.1,true)
+			"rail":
+				draw_dashed_line(a,b,RAIL,2,4,true)
+			_:
+				draw_line(a,b,EDGE,width+2,true)
+				roads.append([a,b,width])
+	for row:Array in roads:
+		draw_line(row[0],row[1],ROAD,row[2],true)
+		if row[2]>=6.0:
+			draw_circle(row[0],float(row[2])*.5,ROAD,true,-1,true)
+	var my := _screen(player,section)
+	begin_labels()
+	used.append(Rect2(my-Vector2.ONE*12,Vector2.ONE*24))
+	var next := _screen(Vector2(goal.x,goal.z),section)
+	if goal.is_finite() and bounds.has_point(Vector2(goal.x,goal.z)) and player.is_finite() and my.distance_to(next)>15:
+		draw_dashed_line(my,next,MARK,2.5,6,true)
+		draw_circle(next,12,BLOOM,true,-1,true)
+		draw_arc(next,12,0,TAU,32,MARK,2.0,true)
+	for point:Dictionary in places:
+		var at := _screen(point.at,section)
+		var tracked:bool = destination==point.id or (goal.is_finite() and next.distance_to(at)<4)
+		var kind := MAP_INK
+		match str(point.id):
+			"office","home","hospital":kind=MARK
+			"brod_pier","taxi_stand","brod_rail_station","brod_station","bridge_south","bridge_north":kind=TRANSIT
+			"food_court","brod_market","store","fairground","pawnshop":kind=RETAIL
+			"brod_night","do_poluchki":kind=NIGHT
+		var hot:bool = over==point.id
+		var r := 8.0 if tracked or hot else (5.3 if int(point.weight)>1 else 4.2)
+		draw_circle(at,r+2.1,Color("#fff5d8"),true,-1,true)
+		draw_circle(at,r,kind,true,-1,true)
+		draw_circle(at,r*.45,BLOOM if tracked else Color.WHITE,true,-1,true)
+		if hot:
+			draw_arc(at,r+3,0,TAU,32,MARK,2,true)
+		add_point(point.id,point.label,at,5 if tracked else (3 if kind==MARK else int(point.weight)))
+	if player.is_finite():
+		var dir := Vector2(-sin(yaw),-cos(yaw))
+		var side := dir.orthogonal()*7.5
+		draw_circle(my,13,Color("#136560"),true,-1,true)
+		draw_arc(my,13,0,TAU,32,SAND,2.0,true)
+		draw_colored_polygon(PackedVector2Array([my+dir*10,my-dir*6+side,my-dir*3.4,my-dir*6-side]),Color("#8afbe1"))
+	captions(false)
+	var arrow := Vector2(size.x-32.0,34.0)
+	draw_circle(arrow,22,SAND,true,-1,true)
+	draw_string(FONT,arrow-Vector2(5,2),"С",HORIZONTAL_ALIGNMENT_LEFT,-1,15,MAP_INK)
+	draw_colored_polygon(PackedVector2Array([arrow+Vector2(0,1),arrow+Vector2(-6,13),arrow+Vector2(6,13)]),MARK)
+	var scale_m := 10
+	for distance:int in [500,200,100,50,20]:
+		if distance*k<96:
+			scale_m=distance
+			break
+	var ruler := Vector2(21,size.y-21)
+	draw_rect(Rect2(ruler-Vector2(8,25),Vector2(113,34)),Color("#fff1d5e3"))
+	draw_line(ruler,ruler+Vector2(scale_m*k,0),MAP_INK,3)
+	draw_string(FONT,ruler-Vector2(0,6),"%d м"%scale_m,HORIZONTAL_ALIGNMENT_LEFT,-1,14,MAP_INK)
+	controls()
 
 
 func _frame() -> Rect2:
-	var available := size - Vector2(26, 26)
-	var scale := minf(available.x / bounds.size.x, available.y / bounds.size.y)
-	var extent := bounds.size * scale
-	return Rect2((size - extent) * 0.5, extent)
+	var available := size-Vector2(26,26)
+	var k := minf(available.x/bounds.size.x,available.y/bounds.size.y)
+	return frame(bounds.size*k,start_at)
 
 
-func _screen(at: Vector2, frame: Rect2) -> Vector2:
-	return frame.position + (at - bounds.position) / bounds.size * frame.size
+func _screen(at: Vector2, section: Rect2) -> Vector2:
+	return section.position+(at-bounds.position)/bounds.size*section.size

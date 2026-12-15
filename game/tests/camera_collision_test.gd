@@ -5,7 +5,7 @@ class Rig extends "res://core/main.gd":
 		add_child(player)
 		add_child(camera)
 		add_child(friday)
-		for unused in [car, hud, sound, dressing, traffic]:
+		for unused in [car, hud, sound, dressing, traffic, street_games, album, downhill]:
 			unused.free()
 		camera.near = .1
 		camera.fov = 63.0

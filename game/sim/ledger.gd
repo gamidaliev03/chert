@@ -1,8 +1,11 @@
 extends RefCounted
 
+const Credit:=preload("res://sim/credit.gd")
+var credit:Credit
 const MINUTE_PER_DAY := 1440
 const RESTAURANT := "do_poluchki"
 const CREDIT := {
+	"repair": {"minimum": 1, "maximum": 190000, "term": 115, "fee": 0},
 	"tab": {"minimum": 1, "maximum": 15000, "term": 1440, "fee": 0},
 	"neighbor": {"minimum": 500, "maximum": 3000, "term": 2880, "fee": 0},
 	"business": {"minimum": 5000, "maximum": 15000, "term": 2160, "fee": 10},
@@ -27,6 +30,7 @@ func _init(shared: Dictionary) -> void:
 	state.get_or_add("contracts", {})
 	state.get_or_add("wallets", INITIAL_WALLETS.duplicate())
 	state.get_or_add("contract_serial", 0)
+	credit=Credit.new(state)
 
 func balance(who: String) -> int:
 	match who:
@@ -56,9 +60,22 @@ func transfer(from: String, to: String, amount: int, purpose: String, to_card: b
 	})
 	return true
 
+# Keep prizes and tips separate. A replay can only pay the improvement in
+# the base prize. Upgrading later does not entitle a player to another tip.
+func tip(base:int,purpose:String,to_card:=false) -> int:
+	var level:=clampi(int(state.get("infamy",{}).get("learned",{}).get("favors",0)),0,3)
+	var amount:=10*floori(.01*base*level)
+	if amount<=0 or not transfer("jobs","hero",amount,"tip/"+purpose,to_card):
+		return 0
+	state.infamy.story.tips=int(state.infamy.story.get("tips",0))+amount
+	return amount
+
+
 func issue(lender: String, borrower: String, kind: String, amount: int, minute: int,
 		terms: Dictionary = {}) -> String:
 	if not CREDIT.has(kind):
+		return ""
+	if kind in ["bank","mfo"] and (borrower=="hero" or terms.get("guarantor","")=="hero") and not credit.document().is_empty():
 		return ""
 	var rules: Dictionary = CREDIT[kind]
 	if amount < int(rules.minimum) or amount > int(rules.maximum):
@@ -68,7 +85,7 @@ func issue(lender: String, borrower: String, kind: String, amount: int, minute: 
 		return ""
 	if kind == "bank" and guarantor.is_empty() and not _can_borrow_unsecured(borrower):
 		return ""
-	if kind == "tab":
+	if kind in ["tab","repair"]:
 		if lender.is_empty() or borrower.is_empty() or lender == borrower or str(terms.get("site", "")) != lender:
 			return ""
 	elif not transfer(lender, borrower, amount, "contract_%s" % kind, kind == "bank"):
@@ -115,6 +132,7 @@ func _apply_payment(contract: Dictionary, amount: int, minute: int, reason: Stri
 		contract.closed = reason
 		contract.closed_at = minute
 		contract.settled_on_time = minute <= int(contract.due)
+		credit.settled(contract,minute)
 
 func promise_services(id: String, minute: int) -> bool:
 	if not state.contracts.has(id) or amount_due(id, minute) < 3000:

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="512" viewBox="0 0 768 512">
+  <path fill="#86502c" d="M0 0H768V512H0Z"/>
+  <path fill="#d28c44" d="M0 0H768V354H0Z"/>
+  <path fill="#38454c" d="M0 0H768V90H0ZM0 455H768V512H0ZM178 0H206V512H178ZM378 0H390V512H378Z"/>
+  <path fill="#f3c165" d="M0 92H768V102H0ZM0 328H768V343H0ZM0 304H768V310H0Z"/>
+  <path fill="#734028" d="M230 142H310V241H230ZM74 142H154V241H74Z"/>
+  <path fill="#38454c" d="M227 140H313V163L270 176L227 163ZM71 140H157V163L114 176L71 163Z"/>
+  <g fill="#ffe7ad">
+    <circle cx="270" cy="156" r="5"/><circle cx="114" cy="156" r="5"/>
+    <circle cx="192" cy="59" r="6"/><circle cx="192" cy="154" r="6"/>
+    <circle cx="192" cy="249" r="6"/><circle cx="192" cy="344" r="6"/>
+    <circle cx="192" cy="439" r="6"/>
+    <circle cx="576" cy="190" r="71"/>
+  </g>
+  <circle cx="576" cy="190" r="63" fill="#304449"/>
+  <path fill="#e5a546" d="M576 225V152Q557 174 576 189Q595 174 576 152ZM568 191Q542 177 544 159Q565 161 568 191ZM584 191Q610 177 608 159Q587 161 584 191ZM568 212Q542 198 544 180Q565 182 568 212ZM584 212Q610 198 608 180Q587 182 584 212ZM568 233Q542 219 544 201Q565 203 568 233ZM584 233Q610 219 608 201Q587 203 584 233Z"/>
+</svg>

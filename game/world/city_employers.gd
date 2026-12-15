@@ -15,8 +15,7 @@ var _material := ShaderMaterial.new()
 
 
 func _init() -> void:
-	_material.shader = preload("res://world/brod/frontage.gdshader")
-	_material.set_shader_parameter("paint",preload("res://world/brod/facades.webp"))
+	_material = preload("res://world/brod/finishes.gd").frontage()
 
 
 func install(regions) -> void:

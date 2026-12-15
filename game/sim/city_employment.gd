@@ -74,6 +74,7 @@ func advance(town: String, stage: String, minute: int) -> bool:
 	elif stage == "pay":
 		if not ledger.transfer("jobs", "hero", int(DATA[town].pay), "city_shift_%s_%d" % [town,day]):
 			return false
+		ledger.tip(int(DATA[town].pay),"city_shift_"+town)
 		state.completed[town] = day
 		state.order = {}
 	else:

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="512" viewBox="0 0 768 512">
+  <path fill="#57816a" d="M0 0H768V512H0Z"/>
+  <g stroke="#204958" stroke-width="34" opacity=".74">
+    <path d="M0 0V512M64 0V512M128 0V512M192 0V512M256 0V512M320 0V512M384 0V512M448 0V512M512 0V512M576 0V512M640 0V512M704 0V512M768 0V512"/>
+    <path d="M0 0H768M0 64H768M0 128H768M0 192H768M0 256H768M0 320H768M0 384H768M0 448H768M0 512H768"/>
+  </g>
+  <g stroke="#f4ca78" stroke-width="3">
+    <path d="M32 0V512M96 0V512M160 0V512M224 0V512M288 0V512M352 0V512M416 0V512M480 0V512M544 0V512M608 0V512M672 0V512M736 0V512"/>
+    <path d="M0 32H768M0 96H768M0 160H768M0 224H768M0 288H768M0 352H768M0 416H768M0 480H768"/>
+  </g>
+  <path fill="#27494a" d="M179 0H205V512H179Z"/>
+  <path fill="#213541" d="M235 133H309V157L272 168L235 157Z"/>
+  <path fill="none" stroke="#e2d6ab" stroke-width="4" d="M181 0V512M203 0V512M235 158V222L272 234L309 222V158"/>
+  <g fill="#efdfac">
+    <circle cx="192" cy="34" r="6"/><circle cx="192" cy="115" r="6"/>
+    <circle cx="192" cy="196" r="6"/><circle cx="192" cy="277" r="6"/>
+    <circle cx="192" cy="358" r="6"/><circle cx="192" cy="439" r="6"/>
+    <circle cx="272" cy="150" r="5"/>
+  </g>
+</svg>

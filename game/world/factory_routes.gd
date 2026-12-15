@@ -64,8 +64,11 @@ static func _mall_approach(regions, town: String) -> PackedVector3Array:
 		course.append_array([Vector2(8.8, 35.6), Vector2(9.2, 102.0), Vector2(9.2, 121.4),
 			Vector2(14.15, 124.85), Vector2(21.35, 124.7)])
 	else:
-		var side := Vector2(38.0, 17.0) if dock.x > position.x else Vector2(-29.0, 17.0)
-		course.append(position + side)
+		# The passenger stop is on the footway. Start at its carriageway bay
+		# and follow the service street around the music shop and club.
+		course.clear()
+		for offset: Vector2 in preload("res://world/towns/approaches.gd").DOCKS[town]:
+			course.append(position + offset)
 	course.append(Vector2(dock.x, dock.z))
 	var points := PackedVector3Array()
 	for i in range(1, course.size()):

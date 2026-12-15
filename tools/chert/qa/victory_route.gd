@@ -143,12 +143,13 @@ func run() -> void:
 	note(rep.count()==19 and not rep.won() and rep.map().filter(func(row:Dictionary):return row.status=="red").size()==19,"19 map marks, Kunis award still locked")
 	# Exercise the exact elapsed-active-time gate without occupying a machine for 50 hours.
 	story.region.mayor.advance(50.0*3600.0,true)
-	await site_action("brewery_west","Отойти")
-	await site_action("brewery_east","Отойти")
+	var plants: Array = story.region.mayor.FACTORY_GATES.keys()
+	for gate: String in plants:
+		await site_action(gate, "Отойти")
 	await site_action("kunis_hall","Принять сделку")
-	await site_action("brewery_west","Отойти")
-	await site_action("brewery_east","Отойти")
-	note(story.region.mayor.state.handed_over.size()==2,"both agreements checked")
+	for gate: String in plants:
+		await site_action(gate, "Отойти")
+	note(story.region.mayor.state.handed_over.size()==plants.size(),"all agreements checked")
 	var final_id:String=chosen.bereg
 	var lot:Dictionary=venues.anchors.entry(final_id)
 	var open_at:=int(story.absolute_minute)

@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Mall := preload("res://sim/mall_accounts.gd")
+const Wardrobe := preload("res://sim/hero_wardrobe.gd")
+const FittingRoom := preload("res://ui/fitting_room.gd")
 const Goods := preload("res://core/regional_trade.gd")
 const PLACES := {"hero":"Артём", "store":"Универмаг", "food_court":"Раздача в ТЦ",
 	"fairground":"Старая ярмарка", "bank":"Банк", "jobs":"Касса подработок",
@@ -62,12 +64,56 @@ static func display(game: Node, page := 0) -> void:
 	var rows: Array = []
 	if game.friday.region != null and not game.friday.region.malls.accounts.carried().is_empty():
 		rows.append(["Покупки · осмотреть и использовать", purchases.bind(game,0)])
+	if not Wardrobe.owned(data.get("horse_malls", {})).is_empty():
+		rows.append(["Гардероб", wardrobe.bind(game)])
 	if end > 5:
 		rows.append(["Предыдущие операции", display.bind(game, page + 1)])
 	if page > 0:
 		rows.append(["Более свежие операции", display.bind(game, page - 1)])
 	rows.append(["Убрать вещи", game._close])
 	game._open("pockets", "КАРМАНЫ", "Кошелёк и вещи", body, rows)
+
+static func wardrobe(game: Node) -> void:
+	var data: Dictionary = game.dinner.state
+	var book: Dictionary = data.horse_malls
+	var fitted := Wardrobe.worn(book)
+	var clothes := Wardrobe.owned(book)
+	var rows := []
+	var wearing := PackedStringArray()
+	for sku: String in Wardrobe.SLOT:
+		if not clothes.has(sku):
+			continue
+		var selected: bool = fitted.get(Wardrobe.SLOT[sku]) == sku
+		if sku == "cap" and not bool(data.get("grooming", {}).get("cap", true)):
+			selected = false
+		var label := str(Mall.STOCK[sku][1])
+		if selected:
+			wearing.append(label)
+		var verb := "Снять" if selected else "Надеть"
+		rows.append([verb + " · " + label, change_clothes.bind(game, sku, selected)])
+	if not fitted.has("top"):
+		wearing.insert(0, "Олимпийка «Луч»")
+	rows.append(["Привычная одежда Артёма", change_clothes.bind(game, "", false)])
+	rows.append(["К кошельку", display.bind(game)])
+	var text := "Сейчас на тебе " + ", ".join(wearing) + ".\nВерх можно сочетать с кепкой, шарфом и носками."
+	var previous: FittingRoom
+	if is_instance_valid(game.hud.overlay):
+		previous = game.hud.overlay.get_node_or_null("TryOn") as FittingRoom
+	game._open("wardrobe", "КАРМАНЫ", "Гардероб", text, rows)
+	if DisplayServer.get_name() != "headless":
+		var model := FittingRoom.new()
+		if is_instance_valid(previous):
+			model.facing = previous.facing
+		model.install(game.hud.overlay, data, game.hud.reduced)
+
+static func change_clothes(game: Node, sku: String, remove: bool) -> void:
+	if sku.is_empty():
+		Wardrobe.original(game.dinner.state)
+	elif not Wardrobe.change(game.dinner.state, sku, remove):
+		return
+	game._update_props()
+	game._save()
+	wardrobe(game)
 
 static func purchases(game: Node, page: int) -> void:
 	var malls = game.friday.region.malls
@@ -135,10 +181,12 @@ static func use_item(game: Node, key: String) -> void:
 		"beer": story.hygiene.apply("beer")
 		"clothes":
 			story.hygiene.apply("clothes")
-			accounts.book.get_or_add("wardrobe",{})[str(item.sku)] = true
-			accounts.book.outfit = item.sku
+			Wardrobe.first_fitting(game.dinner.state, str(item.sku))
 			game._update_props()
 		_: story.hygiene.apply(kind)
 	game._save()
 	game._close()
-	game.hud.message("В руках: %s." % Mall.STOCK[item.sku][1])
+	if kind == "clothes":
+		game.hud.message("Надето · %s. Сменить можно в гардеробе." % Mall.STOCK[item.sku][1])
+	else:
+		game.hud.message("В руках: %s." % Mall.STOCK[item.sku][1])

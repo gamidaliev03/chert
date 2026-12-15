@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const url=new URL(process.env.CHERT_URL||'http://127.0.0.1:8939/garage/');
-const b=await chromium.launch({channel:'chrome',headless:true});
+const b=await chromium.launch({...(process.env.CHERT_BROWSER?{executablePath:process.env.CHERT_BROWSER}:{channel:'chrome'}),headless:true});
+url.searchParams.set("qa","1");
 const p=await b.newPage({viewport:{width:1280,height:720}});
 const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
 const state=()=>p.evaluate(()=>window.chertQA);
@@ -17,7 +18,7 @@ try {
  const fixture=new URL('fixture',url).href;
  await p.route(fixture,r=>r.fulfill({body:'<link rel="icon" href="data:,">',contentType:'text/html'}));await p.goto(fixture);
  await p.evaluate(([k,r])=>localStorage.setItem(k+'0',r),[key,record]);
- await p.goto(url+'?qa');await wait(()=>window.chertQA?.mode==='title',90000);await p.keyboard.press('1');await wait(()=>chertQA.driving);
+ await p.goto(url.href);await wait(()=>window.chertQA?.mode==='title',90000);await p.keyboard.press('1');await wait(()=>chertQA.driving,45000);
  assert.equal((await state()).motor_id,'ambulance');
  const start=await state();console.log('begin',start.car,'damage',start.vehicle_damage,'money',start.cash+start.card);
  await holdUntil('w',()=>chertQA.car[0]>-315.0);
@@ -36,4 +37,4 @@ try {
  assert.equal(loaded.cash+loaded.card,receipt.cash+receipt.card);assert.equal(loaded.vehicle_damage,0);
  await p.waitForTimeout(600);await p.screenshot({path:(process.env.CHERT_QA_DIR || '.')+'/garage-yard.png'});assert.deepEqual(errors,[]);
  console.log('PASS Chrome van drive, exit, workshop, repair, buy and reload');
-} catch(e){console.error('FAIL',String(e),await state(),errors);process.exitCode=1}finally{await b.close()}
+} catch(e){console.error('FAIL',e.stack,await state(),errors); await p.screenshot({path:(process.env.CHERT_QA_DIR || '.')+'/garage-fail.png'});process.exitCode=1}finally{await b.close()}

@@ -16,6 +16,7 @@ const TERRAZZO := Color("#c9bfac")
 const PLASTER := Color("#bcb4a6")
 
 var _glass := StandardMaterial3D.new()
+var _panes: Array[Transform3D] = []
 
 
 func configure(regions, plot: Dictionary, paint: ShaderMaterial) -> void:
@@ -30,6 +31,7 @@ func configure(regions, plot: Dictionary, paint: ShaderMaterial) -> void:
 	var size := Vector3(WIDTH, position.y - float(plot.low) + .75, DEPTH)
 	b.box(Vector3(0, -size.y * .5, 0), size, 11, TERRAZZO, 2.6, true)
 	_shell(b, design)
+	_install_glass()
 	_mezzanine(b)
 	_approach(regions, b, plot)
 	_roof(b, design)
@@ -268,15 +270,26 @@ func _signage(b: Builder, design: Dictionary) -> void:
 
 
 func _glaze(point: Vector3, size: Vector2, yaw: float) -> void:
-	var mesh := QuadMesh.new()
-	mesh.size = size
-	var glass := MeshInstance3D.new()
-	glass.position = point
-	glass.rotation.y = yaw
-	glass.mesh = mesh
+	var orientation := Basis(Vector3.UP,yaw)
+	orientation.x *= size.x
+	orientation.y *= size.y
+	_panes.append(Transform3D(orientation,point))
+
+
+func _install_glass() -> void:
+	var panes := MultiMesh.new()
+	panes.transform_format = MultiMesh.TRANSFORM_3D
+	panes.mesh = QuadMesh.new()
+	panes.instance_count = _panes.size()
+	for i in _panes.size():
+		panes.set_instance_transform(i,_panes[i])
+	var glass := MultiMeshInstance3D.new()
+	glass.name = "MallWindows"
+	glass.multimesh = panes
 	glass.material_override = _glass
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(glass)
+	_panes.clear()
 
 
 func _beam(b: Builder, a: Vector3, end: Vector3, width: float, shade: Color) -> void:

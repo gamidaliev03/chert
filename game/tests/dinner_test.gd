@@ -13,8 +13,9 @@ func _initialize() -> void:
 	_split_payment()
 	_jacket_follow()
 	_jacket_stay()
+	_tea()
 	if failures == 0:
-		print("Dinner: 8 checks passed (4 outcomes, cancellation, split payment, jacket/bus).")
+		print("Dinner: 9 checks passed (4 outcomes, cancellation, split payment, jacket/bus, tea).")
 	quit(failures)
 
 func _check(condition: bool, description: String) -> void:
@@ -134,3 +135,32 @@ func _jacket_stay() -> void:
 	_check(dinner.state.creditor == "lida" and dinner.state.restaurant_cash == 0, "Absent friend doesn't pay an unexpected bill")
 	_check("остался в зале" in dinner.line("sanya"), "Next-day line recognizes the player stayed")
 	_check(dinner.apply("return_jacket"), "Can return the jacket on the next visit")
+
+
+func _tea() -> void:
+	var dinner: RefCounted = _served()
+	_check(not dinner.apply("tea_tab") and not dinner.apply("tea_cash"), "No second-day order on Friday")
+	_check(dinner.apply("pay") and dinner.apply("leave"), "Dinner paid before asking for tea")
+	dinner = _reload_overnight(dinner)
+	_check(not dinner.apply("tea_tab"), "Credit requires permission from Lida")
+	_check(dinner.apply("ask_credit") and dinner.apply("tea_tab"), "Tea added to Lida's notebook")
+	_check(not dinner.apply("tea_tab") and dinner.state.tea_debt == 90, "Cannot charge an open tea tab twice")
+	_check(dinner.state.cash == 2170 and dinner.state.restaurant_cash == 830, "A note does not create cash")
+	dinner.state = JSON.parse_string(JSON.stringify(dinner.state))
+	_check(dinner.apply("tea_repay") and not dinner.apply("tea_repay"), "Tea paid exactly once after reload")
+	_check(dinner.state.cash == 2080 and dinner.state.restaurant_cash == 920, "Tea paid to the venue")
+	_check(dinner.has_event("lida", "tea_repay") and not dinner.has_event("sanya", "tea_repay"),
+		"Only the cashier witnessed the payment")
+	dinner.state.tea_debt = 270
+	dinner.state.cash = 30
+	dinner.state.card = 200
+	_check(not dinner.apply("tea_repay") and dinner.state.tea_debt == 270, "Insufficient funds leave the old tab open")
+	dinner.state.card = 300
+	_check(dinner.apply("tea_repay") and dinner.state.cash == 0 and dinner.state.card == 60
+		and dinner.state.restaurant_cash == 1190, "Settle an old three-cup balance across cash and card")
+	dinner = _served()
+	_check(dinner.apply("leave", "refused"), "Unpaid meal witnessed by Lida")
+	dinner = _reload_overnight(dinner)
+	_check(dinner.apply("ask_credit") and not dinner.apply("tea_tab"), "No tea on credit after a witnessed walkout")
+	_check(dinner.apply("tea_cash") and dinner.state.debt == 830 and dinner.state.restaurant_cash == 90,
+		"Paying for tea does not settle the meal")

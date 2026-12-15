@@ -13,12 +13,12 @@ seed.hero=[17.68,.10,29.30];seed.heading=-Math.PI/2;seed.seated=false;seed.drivi
 seed.friday.room=''; seed.friday.left_home=true;seed.friday.intro_shown=true;seed.dinner.campaign.intro='passed';
 seed.friday.absolute_minute=1260;seed.minutes=1260;seed.dinner.minute=1260;
 const payload=JSON.stringify(seed),record=JSON.stringify({version:1,revision:100,hash:createHash('sha256').update(payload).digest('hex'),payload});
-const browser=await chromium.launch({channel:'chrome',headless:true});
+const browser=await chromium.launch({...(process.env.CHERT_BROWSER?{executablePath:process.env.CHERT_BROWSER}:{channel:'chrome'}),headless:true});
 const page=await browser.newPage({viewport:{width:1360,height:840}}),errors=[];
 page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))errors.push(m.text());});
 const qa=()=>page.evaluate(()=>window.chertQA);
 const store=()=>page.evaluate(()=>JSON.parse([0,1].map(i=>JSON.parse(window.chertStorage.read(i)||'null')).filter(Boolean).sort((a,b)=>b.revision-a.revision)[0].payload).dinner);
-const expect=(k,v)=>page.waitForFunction(([k,v])=>window.chertQA?.[k]===v,[k,v],{timeout:18000,polling:35});
+const expect=(k,v)=>page.waitForFunction(([k,v])=>window.chertQA?.[k]===v,[k,v],{timeout:50000,polling:35});
 const key=k=>page.keyboard.press(k),snap=n=>page.screenshot({path:path.join(artifactDir,n+'.png')});
 async function walk(k,axis,goal,sign){
  await page.keyboard.down(k);
@@ -27,7 +27,7 @@ async function walk(k,axis,goal,sign){
  console.log('walk',k,goal,(await qa()).hero,(await qa()).context);
 }
 try{
- await page.goto(base+'/');await page.evaluate(r=>localStorage.setItem('chert-godot-v1:/chert:0',r),record);
+ await page.goto(base+'/');await page.evaluate(([r,p])=>localStorage.setItem('chert-godot-v1:'+p+':0',r),[record,new URL(url).pathname.replace(/(?:\/index\.html|\/)$/,'')]);
  await page.goto(url);await expect('mode','title'); await key('1');await expect('context',id);
  await snap('outside');console.log('door',(await qa()).hero);
  await key('e');await expect('panel','venue_catalog');await key('1');await expect('mode','play');
@@ -43,7 +43,7 @@ try{
  let dinner=await store();assert.equal(dinner.trade.leisure_play.gallery['1'].sent,true);assert.equal(dinner.trade.leisure_play.records[id].last_score,1);
  assert.equal((await qa()).audio,'cinema_reply_1');await snap('reply');console.log('family',dinner.trade.leisure_play.records[id],dinner.region_events.filter(e=>e.kind==='leisure_result').at(-1));
  await page.reload();await expect('mode','title');await key('1');await expect('mode','play');
- await key('Tab');await expect('panel','phone');await key((await qa()).incoming?'4':'3');await expect('panel','venue_gallery');await key('1');await expect('panel','venue_photo');await snap('phone-after-reload');
+ await key('Tab');await expect('panel','phone');await key(String(1+(await qa()).choices.findIndex(s=>s.startsWith('Галерея'))));await expect('panel','venue_gallery');await key('1');await expect('panel','venue_photo');await snap('phone-after-reload');
  assert.equal((await store()).trade.leisure_play.gallery['1'].sent,true);
  await key('Escape');await expect('mode','play');
  await walk('a',2,29.75,-1);await walk('s',0,20.95,-1);

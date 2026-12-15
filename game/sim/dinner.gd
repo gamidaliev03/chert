@@ -6,11 +6,12 @@ const VENUE := "do_poluchki"
 const SETTLEMENT := "brod"
 const FIRST_BILL := "brod/dinner/first"
 const PARTICIPANTS := ["hero", "lida", "sanya", "timur"]
+const TEA_PRICE := 90
 
 var menu: Array[Dictionary] = [
 	{"id": "soup", "name": "Уха", "price": 350},
 	{"id": "cutlet", "name": "Котлета с пюре", "price": 480},
-	{"id": "tea", "name": "Чай", "price": 90},
+	{"id": "tea", "name": "Чай", "price": TEA_PRICE},
 	{"id": "bottle", "name": "Бутылка на компанию", "price": 620},
 ]
 
@@ -26,6 +27,7 @@ var state: Dictionary = {
 	"agreed": false,
 	"outcome": "",
 	"debt": 0,
+	"tea_debt": 0,
 	"creditor": "",
 	"sanya_cash": 2400,
 	"restaurant_cash": 0,
@@ -84,6 +86,8 @@ func apply(action: String, detail: String = "") -> bool:
 				return false
 			state.credit_result = Reputation.new(state).request_credit(SETTLEMENT, VENUE, "lida")
 			return true
+		"tea_cash", "tea_tab", "tea_repay":
+			return _tea(action)
 		"take_jacket":
 			return _take_jacket()
 		"head_for_bus":
@@ -259,6 +263,27 @@ func _create_debt(creditor: String) -> void:
 	state.creditor = creditor
 	state.relations[creditor].obligation = state.total
 	_remember("owed", [creditor], {"creditor": creditor, "amount": state.debt})
+
+func _tea(action: String) -> bool:
+	if not state.inside or int(state.day) < 2:
+		return false
+	var tab := int(state.get("tea_debt", 0))
+	var amount := tab if action == "tea_repay" else TEA_PRICE
+	if action == "tea_tab":
+		if tab > 0 or not state.get("credit_result", {}).get("allowed", false):
+			return false
+		state.tea_debt = amount
+	else:
+		# Older saves may contain several cups. Repay the saved balance
+		# exactly once and leave the original dinner bill alone.
+		var reason := "tea_repaid" if action == "tea_repay" else "tea_at_counter"
+		if amount <= 0 or not Ledger.new(state).transfer("hero", VENUE, amount, reason):
+			return false
+		if action == "tea_repay":
+			state.tea_debt = 0
+	_remember(action, ["lida"], {"amount": amount})
+	return true
+
 
 func _repay(requested: int = -1) -> bool:
 	var amount: int = int(state.debt) if requested < 0 else mini(requested, int(state.debt))

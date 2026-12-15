@@ -14,8 +14,7 @@ const CASUALTY_VIEW_DISTANCE := 30.0
 const QUICK_REACH := 1.85
 const POP_REACH := 5.5
 const PROP_VENDOR_RANGE := 24.0
-const NAMED_LOOKS := {"valentina": "valentina", "ambulance_chief": "boss", "olya": "olya",
-	"sanya": "sanya", "timur": "timur", "lida": "lida"}
+const Wardrobe := preload("res://characters/wardrobe.gd")
 
 var district
 var game
@@ -166,6 +165,8 @@ func answer(with_bar := false) -> void:
 	game.player.visual.call("gesture", "swing")
 	opponent.call("gesture", "flinch")
 	game.sound.effect("arcade_hit")
+	if game.has_method("impact_reply"):
+		game.impact_reply(opponent.global_position,true)
 	if int(fight.health) < Incidents.UNCONSCIOUS_HP:
 		_fall()
 	else:
@@ -569,6 +570,8 @@ func _advance_fight(delta: float) -> void:
 			game.hud.message("Удар пришёлся по защите. Теперь можно ответить.")
 		else:
 			story.hygiene.hurt(6)
+			if game.has_method("impact_reply"):
+				game.impact_reply(hero,false)
 			game.hud.message("Ты пропустил. Отойди или закройся.")
 	if float(story.hygiene.body.hp) <= 0.0:
 		hero_collapse()
@@ -654,11 +657,10 @@ func _commit_fatal() -> void:
 
 
 func _look_for(victim: String) -> String:
-	if NAMED_LOOKS.has(victim):
-		return NAMED_LOOKS[victim]
-	var person: Dictionary = story.population.people.get(victim, {})
-	var first := str(person.get("name", "")).get_slice(" ", 0)
-	return "olya" if first in story.population.FEMALE else "mikhail"
+	if Wardrobe.CAST.has(victim):
+		return Wardrobe.CAST[victim]
+	var person: Dictionary = story.population.current_profile(victim)
+	return str(Wardrobe.look(person).model)
 
 
 func _update_casualties() -> void:
@@ -857,7 +859,7 @@ func _watch(delta: float, minute: int) -> void:
 		if not is_instance_valid(terrain):
 			return
 		var post := _officer_post(report_at, terrain)
-		officer = game._actor("boss", district, post, _look_yaw(report_at - post, 0.0))
+		officer = game._actor("officer", district, post, _look_yaw(report_at - post, 0.0))
 		officer_case = candidate
 		_last_seen = Vector3.INF
 		_time_out_of_view = 0.0
@@ -963,9 +965,20 @@ func tick_sentence(delta: float) -> void:
 func show_prison_result() -> void:
 	if not serving_sentence():
 		return
+	if game.episodes.active():
+		return
 	var remaining := incidents.sentence_remaining()
-	if remaining <= 0:
+	var file:="street/"+str(incidents.data.prison.case)
+	var paused:bool=game.infamy.book.story.get("zone_session",{}).get("case","")==file
+	if remaining <= 0 and not paused:
 		_finish_sentence()
+		return
+	var record:=incidents.case_record(incidents.data.prison.case)
+	var seen:Array=record.get("statements",{}).keys()
+	seen.erase(Incidents.DISPATCH)
+	var options:={"reason":"sentence","minutes":Incidents.SENTENCE_GAME_MINUTES,"case_key":file,
+		"crew":game.infamy.claims().keys(),"witnesses":seen}
+	if game.episodes.open("zone",_yard_return.bind(file),options):
 		return
 	if game.panel == "prison_sentence" and displayed_sentence == remaining:
 		return
@@ -978,9 +991,27 @@ func show_prison_result() -> void:
 	])
 
 
-func _finish_sentence() -> void:
+func _yard_return(result:Dictionary,file:String) -> void:
+	if not serving_sentence() or file!="street/"+str(incidents.data.prison.case):
+		return
+	if result.get("outcome","left")=="left":
+		game._save()
+		game._show_title()
+		return
+	_finish_sentence(result)
+
+
+func _finish_sentence(result:Dictionary={}) -> void:
+	var file:="street/"+str(incidents.data.prison.case)
 	var ends_at := int(incidents.data.prison.game_until)
-	if not incidents.advance(int(story.absolute_minute), story.campaign.reputation.count()):
+	if not result.is_empty():
+		var credit:=clampi(int(result.get("credit",0)),0,Incidents.SENTENCE_GAME_MINUTES-1)
+		if not incidents.play_term(int(story.absolute_minute),credit):
+			return
+		ends_at=maxi(int(story.absolute_minute)+1,ends_at-credit)
+		game.infamy.act("court/record","resist","officer_lavrin","У Зуева теперь судимость.",[],0,"station")
+		preload("res://sim/after_yard.gd").settle(game.infamy,file,result,Incidents.SENTENCE_GAME_MINUTES-credit)
+	elif not incidents.advance(int(story.absolute_minute), story.campaign.reputation.count()):
 		return
 	story.absolute_minute = maxf(story.absolute_minute, float(ends_at))
 	game.minutes = fposmod(story.absolute_minute, 1440.0)

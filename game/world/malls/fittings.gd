@@ -186,6 +186,8 @@ static func label(root: Node3D, title: String, at: Vector3, size: float, font: i
 	sign.outline_size = 4
 	sign.pixel_size = size
 	sign.font_size = font
+	sign.visibility_range_end = maxf(31.,size*font*126.)
+	sign.double_sided = false
 	root.add_child(sign)
 
 

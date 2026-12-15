@@ -79,20 +79,30 @@ func quote(id: String, item: String, minute: int) -> Dictionary:
 	return {}
 
 
-func buy(id: String, item: String, expected: int, minute: int, defer_payment := false) -> String:
+func buy(id: String, item: String, expected: int, minute: int, defer_payment := false, pledge:=false, sponsor:="") -> String:
 	var offer := quote(id, item, minute)
 	if offer.is_empty() or not offer.open or int(offer.price) != expected:
+		return ""
+	var credit=ledger.credit
+	if not credit.unpaid(id).is_empty() or (pledge and (not defer_payment or not credit.document().is_empty())):
+		return ""
+	if not sponsor.is_empty() and (defer_payment or sponsor=="hero" or sponsor==id or expected<=0 or expected>15000 or ledger.balance(sponsor)<expected or not credit.unpaid(sponsor).is_empty() or credit.obligation(sponsor).get("offended",false)):
 		return ""
 	var serial := int(data.serial) + 1
 	var order_id := "%s:%d" % [id, serial]
 	var contract := ""
 	if defer_payment:
-		for active: Dictionary in ledger.state.contracts.values():
-			if active.kind == "tab" and active.lender == id and active.borrower == "hero" and active.closed == "":
-				return ""
 		contract = ledger.issue(id, "hero", "tab", expected, minute, {"site": id})
 		if contract.is_empty():
 			return ""
+		if pledge:
+			credit.mark_passport(contract,id,catalog[id].name)
+	elif not sponsor.is_empty():
+		contract=ledger.issue(sponsor,"hero","tab",expected,minute,{"site":sponsor})
+		if contract.is_empty():
+			return ""
+		ledger.transfer(sponsor,id,expected,"entry_for_hero_"+id)
+		ledger.state.contracts[contract].venue=id
 	elif expected > 0 and not ledger.transfer("hero", id, expected, order_id):
 		return ""
 	data.serial = serial
@@ -100,6 +110,8 @@ func buy(id: String, item: String, expected: int, minute: int, defer_payment := 
 	data.orders[order_id] = {"id": order_id, "venue": id, "item": item, "name": offer.name,
 		"price": expected, "staff": shift.staff, "due": minute + int(offer.minutes),
 		"issued": minute, "taken": false, "contract": contract}
+	var cause:="friend" if not sponsor.is_empty() else ("pledge" if pledge else ("tab" if defer_payment else "paid"))
+	credit.remember(id,shift.staff,cause,minute,-expected if contract.is_empty() else 0,contract,sponsor)
 	var history: Array = data.memo.get_or_add(id, [])
 	history.append({"kind": "paid" if contract.is_empty() else "tab", "minute": minute, "id": order_id, "staff": shift.staff})
 	return order_id

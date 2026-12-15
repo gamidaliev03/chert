@@ -7,6 +7,7 @@ const RoadDuties := preload("res://sim/road_duties.gd")
 
 const Employment := preload("res://sim/city_employment.gd")
 const Outings := preload("res://sim/resident_outings.gd")
+const Destinations := preload("res://sim/street_destinations.gd")
 const Atlas := preload("res://world/region_atlas.gd")
 
 # Column 4 stores the original census used to reconstruct every existing address.
@@ -94,6 +95,7 @@ var people: Dictionary = {}
 var homes: Dictionary = {}
 var state: Dictionary
 var medical_profiles := {}
+var regular_profiles := {}
 var seed: int
 
 func _init(shared: Dictionary, world_seed: int = 2451) -> void:
@@ -111,6 +113,7 @@ func _init(shared: Dictionary, world_seed: int = 2451) -> void:
 	# Forest biographies also depend on the original census size. Expand only after all originals exist.
 	for index in range(ATLAS.size()):
 		_expand_location(ATLAS[index], index)
+	regular_profiles = Destinations.profiles(people)
 
 	for id: String in RoadDuties.RUNS:
 		if people.has(id):
@@ -146,6 +149,7 @@ func assign_venue_host(id: String, venue: String, host_name: String, role: Strin
 		return
 	people[id].name = host_name
 	people[id].job = role
+	regular_profiles.erase(id)
 	venue_duties[id] = {"venue": venue, "calendar": calendar}
 
 
@@ -157,7 +161,7 @@ func running_venue(id: String, minute: int) -> String:
 
 
 func current_profile(id: String) -> Dictionary:
-	return medical_profiles.get(id, patrol_profiles.get(id, people.get(id, {})))
+	return medical_profiles.get(id, patrol_profiles.get(id, regular_profiles.get(id, people.get(id, {}))))
 
 
 func at(minute: int, person: String) -> Dictionary:
@@ -179,7 +183,9 @@ func at(minute: int, person: String) -> Dictionary:
 		return {"settlement": resident.settlement, "place": meeting, "activity": "at_roadside"}
 	var trip := Outings.at(resident, minute)
 	if not trip.is_empty():
-		return {"settlement": resident.settlement, "place": resident.settlement + ".walk." + str(trip.lane),
+		var beat: String = trip.beat
+		var town := Destinations.settlement(resident, beat)
+		return {"settlement": town, "place": town + ".walk." + beat, "beat": beat,
 			"activity": "walking" if trip.walking else "waiting", "purpose": trip.kind}
 	var hour: int = posmod(minute, 1440)
 	var day: int = floori(float(minute) / 1440.0)
@@ -216,7 +222,12 @@ func share(speaker: String, listener: String, minute: int, event := -1) -> bool:
 			continue
 		if float(memory.confidence) <= 0.4:
 			continue
-		if minute - int(memory.minute) >= 4320:
+		# Passing on an old story must not give it another three days of life.
+		var row := int(memory.event) - 1
+		if row < 0 or row >= state.region_events.size() or int(memory.minute) > minute:
+			continue
+		var age := minute - int(state.region_events[row].minute)
+		if age < 0 or age >= 4320:
 			continue
 		if _add_memory(listener, int(memory.event), speaker, float(memory.confidence) * 0.7, minute):
 			state.gossip_contacts[contact_id] = minute

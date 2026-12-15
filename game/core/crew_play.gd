@@ -129,7 +129,7 @@ func update(delta: float) -> void:
 				trail.append(Vector3(float(point[0]), float(point[1]), float(point[2])))
 		if not spawn.is_finite():
 			return
-		partner = game._actor("mikhail", world, spawn, PI)
+		partner = game._actor("lekha", world, spawn, PI)
 		partner.set_meta("resident_id", PARTNER)
 		partner.call("set_person_solid", true)
 	if stage != "travel":

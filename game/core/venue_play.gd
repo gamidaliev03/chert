@@ -251,6 +251,10 @@ func panel(id: String) -> bool:
 	if not feedback.is_empty():
 		body += "\n" + feedback
 		feedback = ""
+	var owed:=schedule.ledger.credit.unpaid(id)
+	var same_party:bool=(id in night_ids or CLUB_PROGRAMMES.has(id)) and sessions.inside(id) and visit.has("night_shift") and int(visit.night_shift)==_night_shift(id) and int(visit.get("entered_minute",0))+108>_minute()
+	if permit.is_empty() and not owed.is_empty() and not same_party:
+		return _turn_away(id,owed,status)
 	if not permit.is_empty():
 		if sessions.plans.has(id) or id in night_ids:
 			if sessions.inside(id):
@@ -266,6 +270,14 @@ func panel(id: String) -> bool:
 		rows.append(["Войти  ·  %d ₽" % int(offer.price), _buy.bind(id, int(offer.price))])
 		if int(offer.price) > 0 and int(offer.price) <= 15000:
 			rows.append(["Попросить записать вход в долг", _ask_tab.bind(id, int(offer.price), employee)])
+			if schedule.ledger.credit.document().is_empty():
+				rows.append(["Оставить паспорт в залог",_buy.bind(id,int(offer.price),true,true)])
+			for owner:String in ["sanya","timur","valentina"]:
+				if schedule.ledger.balance(owner)<int(offer.price) or not schedule.ledger.credit.unpaid(owner).is_empty() or schedule.ledger.credit.obligation(owner).offended:
+					continue
+				var friend:String={"sanya":"Санька","timur":"Тимура","valentina":"мамы"}[owner]
+				rows.append(["Гулять за счёт "+friend,_buy.bind(id,int(offer.price),false,false,owner)])
+				break
 		var promise: Dictionary = visit.get("promise", {})
 		if promise.is_empty():
 			rows.append(["Пообещать помочь закрыть смену", _promise.bind(id, employee)])
@@ -281,20 +293,67 @@ func panel(id: String) -> bool:
 	return true
 
 
-func _buy(venue_id: String, expected: int, defer_payment := false) -> void:
+func _turn_away(id:String,bill:Dictionary,status:Dictionary) -> bool:
+	var owing:=schedule.ledger.amount_due(bill.id,_minute())
+	var price:=mini(owing,schedule.ledger.balance("hero"))
+	var desk:=schedule.ledger.credit
+	var shift:=str(status.staff)
+	var label:=str(records[id].name)
+	if desk.history(id).get("last_minute",-1)!=_minute():
+		desk.remember(id,shift,"refused",_minute())
+	var text:="Закрой прошлый счёт. Ты оставил нам %d ₽ долга."%owing
+	if bill.get("collateral","")=="passport":
+		text="Сначала счёт. Паспорт в том же ящике, где ты его оставил."
+	elif bill.get("venue","")==id and bill.lender!=id:
+		text="За тебя другой человек платил. Вернёшь деньги, тогда и приходи."
+	var rows:=[]
+	if price>0:
+		rows.append(["Рассчитаться  ·  %d ₽"%price,_old_receipt.bind(id,bill.id,price)])
+	rows.append(["Уйти",game._close])
+	game._open("venue_refusal",label,"Я тебя помню",text,rows)
+	return true
+
+
+func _old_receipt(id:String,bill:String,sum:int) -> void:
+	if schedule.ledger.credit.unpaid(id).get("id","")!=bill:
+		return
+	var due:=schedule.ledger.amount_due(bill,_minute())
+	var docs:bool=schedule.ledger.credit.document().get("contract","")==bill
+	if schedule.ledger.repay(bill,"hero",mini(due,sum),_minute())<=0:
+		return
+	district.friday.phone.advance(_minute())
+	game.sound.cue("pay",-16.)
+	game._save()
+	if due<=sum:
+		feedback="Забирай паспорт. Проходи!" if docs else "Квитанция у меня. Заходи!"
+	panel(id)
+
+
+func _buy(venue_id: String, expected: int, defer_payment := false,pledge:=false,sponsor:="") -> void:
 	if not str(own_venues.get(venue_id, {}).get("pending","")).is_empty():
 		return
-	var ticket := schedule.buy(venue_id, "entry", expected, _minute(), defer_payment)
+	var ticket := schedule.buy(venue_id, "entry", expected, _minute(), defer_payment,pledge,sponsor)
 	if ticket.is_empty():
 		feedback = "Вход не оплатили. Проверьте деньги или часы работы."
 		panel(venue_id)
 		return
 	var record: Dictionary = own_venues.get_or_add(venue_id, {"completed": 0})
 	record.pending = ticket
-	if defer_payment:
+	if defer_payment or not sponsor.is_empty():
 		var order: Dictionary = schedule.data.orders[ticket]
+		var credit_key:="ticket/"+venue_id
+		var host:=sponsor if not sponsor.is_empty() else str(order.staff)
+		var incident:="Счёт на %d ₽ оставил нам."%expected if sponsor.is_empty() else "Тусил на мои деньги в «%s»."%records[venue_id].name
+		if host.is_empty():
+			host=venue_id
+		if is_instance_valid(game) and game.get("infamy")!=null:
+			game.infamy.act(credit_key,"night" if pledge else "pot",host,incident,[order.staff],0,venue_id,str(records[venue_id].settlement_id))
+			if game.infamy.has(credit_key):
+				game.infamy.book.acts[credit_key].bill=order.contract
+				game.infamy.book.acts[credit_key].owner=host
+				game.infamy.book.acts[credit_key].back=false
 		record.tab = {"id": order.contract, "staff": order.staff, "marked": false}
-		game.hud.message("Касса записала номер и сумму. Срок оплаты в Чёртофоне.")
+		game.hud.message("Паспорт в залоге. Срок оплаты в Чёртофоне." if pledge else "Срок оплаты в Чёртофоне.")
 	district.friday.absolute_minute += 2.0
 	district.friday.advance(0.0)
 	game._save()
@@ -436,6 +495,7 @@ func _collect(id: String, permit: String) -> void:
 	var record: Dictionary = records[id]
 	own_venues[id].pending = ""
 	own_venues[id].completed += 1
+	own_venues[id].entered_minute=_minute()
 	own_venues[id].last = _minute()
 	var who := str(activity.staff)
 	district.friday.population.observe("leisure_admitted", id, _minute(), [who], {

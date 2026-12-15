@@ -1,6 +1,6 @@
 extends Node3D
 
-const WORN := preload("res://world/worn_surface.gdshader")
+const Finishes := preload("res://world/brod/finishes.gd")
 const POLNOCH := preload("res://art/canon_club/polnoch.tscn")
 
 const HospitalBuilding := preload("res://world/hospital_building.gd")
@@ -54,10 +54,10 @@ const PLACES := {
 
 const COLORS := {
 	"tile_white": "#cdd7c9", "tile_green":"#85a99c", "hospital_blue":"#3c6a77", "night_glass":"#384c57", "medical_seat":"#698e84",
-	"home_wall": "#ccd1b6", "home_base": "#9da181", "paper": "#e9d9bd",
-	"linen": "#bd8a72", "birch": "#b79168", "wood": "#805940", "walnut": "#684c40",
+	"home_wall": "#ecdbac", "home_base": "#77a594", "cupboard":"#619a81", "paper": "#e9d9bd",
+	"linen": "#b54732", "birch": "#b79168", "wood": "#805940", "walnut": "#684c40",
 	"enamel": "#b7b9ae", "steel": "#646963", "chrome": "#a8a9a1", "black": "#383b3b",
-	"sage": "#6f815f", "tomato": "#a1604a", "oil": "#a0895e",
+	"sage": "#43796d", "tomato": "#a1604a", "oil": "#a0895e",
 	"office_wall": "#dad1bb", "office_base": "#b5aaa0", "office_green": "#596f68",
 	"carpet": "#6e706f", "desk": "#987a5e", "tinted_glass": "#687988", "screen": "#333e40",
 	"club_wall": "#453739", "club_base": "#583f42", "club_floor": "#534647",
@@ -68,6 +68,7 @@ const COLORS := {
 	"club_glow": "#e27c75", "club_entry": "#cf9b8d",
 }
 
+var _detail := preload("res://world/brod/room_detail.gd").new(self)
 var _materials := {}
 var _doors := {}
 var _door_tweens := {}
@@ -83,6 +84,7 @@ var _custody_gate: AnimatableBody3D
 
 
 func _ready() -> void:
+	add_to_group("brod_interiors")
 	_body = StaticBody3D.new()
 	_body.name = "FridayVenueCollision"
 	add_child(_body)
@@ -100,6 +102,15 @@ func _ready() -> void:
 	_build_custody()
 	_flush()
 	HospitalBuilding.build(self)
+	_detail.set_hour(8.)
+
+
+func daylight(hour: float) -> void:
+	_detail.set_hour(hour)
+
+
+func weather(wet: float) -> void:
+	_detail.set_weather(wet)
 
 
 func door(place: String) -> Vector3:
@@ -166,26 +177,25 @@ func _door_id(place: String, inside: bool) -> String:
 
 func _build_exteriors() -> void:
 	var home := door("home") - Vector3(0, 0, 0.65)
-	_door_frame(home + Vector3(0, 0, 0.35), "home", false, "sage")
-	_box("sage", home + Vector3(-0.98, 1.33, 0.03), Vector3(0.51, 2.65, 0.78), true)
-	_box("sage", home + Vector3(0.98, 1.33, 0.03), Vector3(0.51, 2.65, 0.78), true)
+	_door_frame(home + Vector3(0,0,.192),"home",false,"sage")
+	_box("sage", home + Vector3(-0.98, 1.33, 0.03), Vector3(0.51,2.65,.536), true)
+	_box("sage", home + Vector3(0.98, 1.33, 0.03), Vector3(0.51,2.65,.536), true)
 	_box("steel", home + Vector3(0, 2.72, 0.18), Vector3(2.84, 0.16, 1.35))
 	_box("amber", home + Vector3(0, 2.47, 0.45), Vector3(0.40, 0.19, 0.053))
-	_path(Vector3(-4.2, 0, 207.76), Vector2(8.6, 1.81))
+	_path(Vector3(-5.99, 0, 208.338), Vector2(12.08, 2.874))
 
 	var office := door("office") - Vector3(0, 0, 0.71)
 	_shell_exterior(office, 8.20, 8.0, 4.22, "office_base", "blue_steel")
 	_door_frame(office, "office", false, "office_green")
 	_box("office_green", office + Vector3(0, 2.72, 0.63), Vector3(3.48, 0.13, 1.65))
 	_box("office_green", office + Vector3(0, 3.4, 0.335), Vector3(6.11, 0.59, 0.17))
-	_text("БРОД · СЕРВИС", office + Vector3(0, 3.405, 0.431), 0.011, 44, "#f1e4c6")
-	_text("СКОРАЯ ПОМОЩЬ   •   ВХОД", office + Vector3(0, 2.92, 0.407), 0.009, 23, "#3b4742")
+	_text("СКОРАЯ ПОМОЩЬ", office + Vector3(0, 3.405, 0.431), 0.011, 44, "#f1e4c6")
+	_text("ПОДСТАНЦИЯ   •   ВХОД", office + Vector3(0, 2.92, 0.407), 0.009, 23, "#3b4742")
 	_window(office + Vector3(-2.24, 1.76, 0.25), 1.72, 1.36, "tinted_glass")
 	_window(office + Vector3(2.24, 1.76, 0.25), 1.72, 1.36, "tinted_glass")
 	_planter(office + Vector3(-1.45, 0, 0.86), "concrete")
-	_sign_post(Vector3(-2.3, 0, 150.0), "СКОРАЯ ПОМОЩЬ", "office_green")
-	_path(Vector3(-9.0, 0, 147.25), Vector2(1.84, 8.4))
-	_path(Vector3(-4.05, 0, 151.10), Vector2(10.1, 1.77))
+	_path(Vector3(-4.85,.0,144.619),Vector2(10.17,2.712))
+	_path(Vector3(-9.0,.0,148.62),Vector2(1.84,5.289))
 	_lamp(office + Vector3(1.05, 2.54, 0.71), "#ffe0a9", 2.60, 0.36)
 
 	var frontage := POLNOCH.instantiate() as Node3D
@@ -195,8 +205,7 @@ func _build_exteriors() -> void:
 	var socket := frontage.get_node("InteriorSocket") as Marker3D
 	frontage.set_meta("club_exit_world", socket.global_position)
 	_sign_post(Vector3(-2.34, 0, 85.6), "ПОЛНОЧЬ", "red_metal")
-	_path(Vector3(-11, 0, 82.26), Vector2(1.94, 6.35))
-	_path(Vector3(-5.28, 0, 85.13), Vector2(11.64, 1.77))
+	_path(Vector3(-5.76,.0,80.577),Vector2(12.42,2.554))
 
 
 func _shell_exterior(face: Vector3, width: float, depth: float, height: float, paint: String, coping: String) -> void:
@@ -217,9 +226,7 @@ func _shell_exterior(face: Vector3, width: float, depth: float, height: float, p
 func _build_home() -> void:
 	var origin: Vector3 = PLACES.home.origin
 	_room("home", 9.40, 8.22, 3.25, "home_wall", "home_base", "birch")
-	# Linoleum and kitchen splashback.
-	for index in 9:
-		_box("wood", origin + Vector3(-4.17 + index * 0.92, 0.004, 0.00), Vector3(0.013, 0.006, 7.93))
+	# Enamel kitchen splashback.
 	var back := origin + Vector3(0, 0, -3.79)
 	for column in 11:
 		for row in 3:
@@ -229,11 +236,11 @@ func _build_home() -> void:
 	_box("walnut", back + Vector3(-0.95, 0.935, 0.32), Vector3(3.45, 0.068, 0.73))
 	for index in 5:
 		var x := -2.24 + index * 0.64
-		_box("home_base", back + Vector3(x, 0.45, 0.681), Vector3(0.596, 0.778, 0.043))
+		_box("cupboard", back + Vector3(x, 0.45, 0.681), Vector3(0.596, 0.778, 0.043))
 		_box("steel", back + Vector3(x, 0.73, 0.709), Vector3(0.19, 0.027, 0.023))
 	_box("sage", back + Vector3(-1.89, 2.19, 0.19), Vector3(1.63, 0.61, 0.40))
 	for x in [-2.30, -1.49]:
-		_box("home_base", back + Vector3(x, 2.19, 0.407), Vector3(0.76, 0.54, 0.042))
+		_box("cupboard", back + Vector3(x, 2.19, 0.407), Vector3(0.76, 0.54, 0.042))
 	_box("chrome", back + Vector3(-2.06, 0.977, 0.30), Vector3(0.64, 0.022, 0.46))
 	_box("steel", back + Vector3(-2.06, 0.99, 0.30), Vector3(0.46, 0.025, 0.32))
 	_cyl("chrome", back + Vector3(-2.06, 1.17, 0.11), Vector3(0.051, 0.40, 0.051))
@@ -242,8 +249,7 @@ func _build_home() -> void:
 	for x in [0.16, 0.41]:
 		for z in [0.18, 0.39]:
 			_cyl("steel", back + Vector3(x, 1.005, z), Vector3(0.174, 0.015, 0.169))
-	_cyl("enamel", back + Vector3(0.15, 1.10, 0.348), Vector3(0.22, 0.24, 0.22))
-	_box("black", back + Vector3(0.148, 1.25, 0.348), Vector3(0.086, 0.067, 0.164))
+
 
 	var fridge := origin + Vector3(-3.82, 0, -2.74)
 	_box("enamel", fridge + Vector3(0, 0.92, 0), Vector3(1.02, 1.84, 0.84), true)
@@ -256,17 +262,34 @@ func _build_home() -> void:
 	_table(kitchen_table, Vector2(1.62, 1.04), 0.81, "linen")
 	_chair(kitchen_table + Vector3(0, 0, 0.94), PI, "sage")
 	_chair(kitchen_table + Vector3(0, 0, -0.97), 0.0, "sage")
-	_box("paper", kitchen_table + Vector3(0.51, 0.94, -0.08), Vector3(0.27, 0.23, 0.32), false, 0.16)
-	_box("black", kitchen_table + Vector3(-0.51, 0.819, 0.13), Vector3(0.092, 0.028, 0.153), false, -0.2)
-	_box("screen", kitchen_table + Vector3(-0.51, 0.836, 0.13), Vector3(0.074, 0.007, 0.122), false, -0.2)
-	_cyl("paper", kitchen_table + Vector3(0.16, 0.863, 0.26), Vector3(0.084, 0.096, 0.083))
-	_key_at_home = _key_mesh(kitchen_table + Vector3(-0.37, 0.83, -0.18))
+	_olivier(kitchen_table+Vector3.UP*.811)
+	_object(preload("res://props/parcel.glb"), kitchen_table + Vector3(.506,.812,-.076),.16)
+	_object(preload("res://props/chertophone.glb"), kitchen_table + Vector3(-.522,.813,.146),-.22,1.28)
+	_key_at_home = _key_mesh(kitchen_table + Vector3(-.431,.814,-.185))
 	_window(back + Vector3(2.66, 2.06, 0.056), 2.22, 1.48, "window")
-	_curtains(back + Vector3(2.66, 2.13, 0.225), 2.41)
+	var rug := ShaderMaterial.new()
+	rug.shader = preload("res://world/brod/kilim.gdshader")
+	_materials["rug"] = rug
 	_label_calendar(origin + Vector3(0.84, 1.89, -3.883), "ПЯТНИЦА")
-	_box("carpet", origin + Vector3(0.03, 0.015, 2.31), Vector3(1.30, 0.022, 1.04))
-	_lamp(origin + Vector3(0.9, 2.81, -0.77), "#ffe6c2", 8.47, 1.54)
-	_cyl("paper", origin + Vector3(0.90, 2.96, -0.77), Vector3(0.66, 0.13, 0.66))
+	_box("rug", origin + Vector3(-.328,.017,.96), Vector3(2.61,.022,3.824))
+	_lamp(origin + Vector3(.90,2.49,-.77), "#ffd696", 8.2,.89)
+	_lamp(origin + Vector3(2.61,2.061,-3.13), "#fff0cc", 6.5,.53)
+	_lamp(origin + Vector3(-.53,1.891,2.39), "#ffd58e", 6.71,.49)
+	_lamp(origin + Vector3(-2.18,1.815,-3.262), "#ffd9a6", 2.33,.26)
+	_detail.kitchen(origin)
+
+
+func _olivier(at: Vector3) -> void:
+	var breakfast := _object(preload("res://world/models/olivier.glb"),at,.0)
+	breakfast.name = "OlivierForTwelve"
+	for piece: MeshInstance3D in breakfast.find_children("*","MeshInstance3D",true,false):
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.lod_bias = 2.4
+		var dish := ShaderMaterial.new()
+		dish.shader = preload("res://world/brod/serving.gdshader")
+		var finishes := {"Porcelain":0,"Silverplate":1,"BlackTea":2,"Olivier":3}
+		dish.set_shader_parameter("finish",finishes.get(str(piece.name),4))
+		piece.material_override = dish
 
 
 func _build_office() -> void:
@@ -307,8 +330,10 @@ func _build_office() -> void:
 			_box("steel", origin + Vector3(x, y + 0.05, -4.268), Vector3(0.12, 0.035, 0.035))
 	_label_calendar(origin + Vector3(2.90, 2.59, -5.011), "ГРАФИК СМЕН")
 	_planter(origin + Vector3(5.64, 0, 3.87), "office_green")
-	_lamp(origin + Vector3(1.94, 2.98, -1.25), "#ffe9d0", 10.2, 1.64)
-	_lamp(origin + Vector3(-3.28, 2.97, 1.71), "#ffe9d0", 7.46, 0.94)
+	_lamp(origin + Vector3(1.94, 2.98, -1.25), "#ffe9d0", 9.2, .93)
+	_lamp(origin + Vector3(.46,1.864,1.45), "#ffdaa3", 7.44,.44)
+	_lamp(origin + Vector3(-3.28, 2.97, 1.71), "#ffe9d0", 7.46, .59)
+	_detail.office(origin)
 	for z in [-2.52, 1.71, 3.90]:
 		_box("enamel", origin + Vector3(0, 3.31, z), Vector3(2.46, 0.13, 0.28))
 		_box("amber", origin + Vector3(0, 3.239, z), Vector3(2.34, 0.022, 0.24))
@@ -409,7 +434,7 @@ func _room(place: String, width: float, depth: float, height: float, wall: Strin
 	_box(floor_paint, origin + Vector3(0, -0.083, 0), Vector3(width, 0.166, depth), true)
 	_box(wall, origin + Vector3(0, height * 0.5, -depth * 0.5), Vector3(width, height, 0.22), true)
 	_box(trim, origin + Vector3(0, 0.58, -depth * 0.5 + 0.116), Vector3(width, 1.17, 0.043))
-	_box(trim, origin + Vector3(0, height + 0.06, 0), Vector3(width, 0.12, depth), true)
+	_box("enamel" if place == "home" or place == "office" else trim, origin + Vector3(0, height + 0.06, 0), Vector3(width, 0.12, depth), true)
 	for side in [-1.0, 1.0]:
 		var x: float = side * width * 0.50
 		_box(wall, origin + Vector3(x, height * 0.5, 0), Vector3(0.22, height, depth), true)
@@ -444,29 +469,40 @@ func _draw_leaf(hinge: Node3D, paint: String) -> void:
 	collision.shape = volume
 	collision.position = Vector3(0.63, 1.106, 0)
 	body.add_child(collision)
-	_prop(hinge, "cube", paint, Vector3(0.63, 1.105, 0), Vector3(1.26, 2.21, 0.105))
+	# Batch both sides without detaching the trim from its animated hinge.
+	var room := _shapes
+	_shapes = {}
+	_leaf_part(paint, Vector3(0.63, 1.105, 0), Vector3(1.26, 2.21, 0.105))
 	for side in [-1.0, 1.0]:
-		_prop(hinge, "cube", "walnut", Vector3(0.63, 0.69, side * 0.058), Vector3(1.02, 1.03, 0.032))
-		_prop(hinge, "cube", "tinted_glass", Vector3(0.64, 1.68, side * 0.058), Vector3(0.90, 0.65, 0.032))
-		_prop(hinge, "cube", "chrome", Vector3(1.12, 1.05, side * 0.109), Vector3(0.13, 0.044, 0.084))
+		_leaf_part("walnut", Vector3(0.63, 0.69, side * 0.058), Vector3(1.02, 1.03, 0.032))
+		_leaf_part("tinted_glass", Vector3(0.64, 1.68, side * 0.058), Vector3(0.90, 0.65, 0.032))
+		_leaf_part("chrome", Vector3(1.12, 1.05, side*.109), Vector3(.16,.054,.084))
+		_leaf_part("steel",Vector3(1.135,.948,side*.079),Vector3(.095,.294,.039))
+		for x in [.245,.637,1.028]:
+			_leaf_part("wood",Vector3(x,1.686,side*.091),Vector3(.038,.72,.041))
+		for y in [1.326,2.027]:
+			_leaf_part("walnut",Vector3(.634,y,side*.091),Vector3(.831,.053,.045))
+		_leaf_part("wood",Vector3(.612,.733,side*.081),Vector3(.877,.818,.019))
+		_leaf_part("walnut",Vector3(.612,.733,side*.093),Vector3(.791,.721,.016))
+		_leaf_part("chrome",Vector3(.623,1.117,side*.126),Vector3(.358,.061,.046))
+
+	_flush(hinge,false)
+	_shapes = room
 
 
 func _window(center: Vector3, width: float, height: float, paint: String) -> void:
 	_box("steel", center, Vector3(width + 0.12, height + 0.11, 0.17))
-	_box(paint, center + Vector3(0, 0, 0.099), Vector3(width, height, 0.049))
+	if paint == "window":
+		var view_center := .546
+		if center.x < -171.:
+			view_center = .26 if center.x < -186.1 else .74
+		_detail.outlook(center+Vector3.BACK*.116,width,height,view_center)
+		_box("paper",center+Vector3(.0,-height*.51,.196),Vector3(width+.25,.079,.329))
+	else:
+		_box(paint, center + Vector3(0, 0, 0.099), Vector3(width, height, 0.049))
 	_box("chrome", center + Vector3(0, -height * 0.51, 0.143), Vector3(width + 0.25, 0.092, 0.21))
 	_box("steel", center + Vector3(-width * 0.12, 0, 0.137), Vector3(0.062, height, 0.048))
 	_box("steel", center + Vector3(0, 0.12 * height, 0.137), Vector3(width, 0.052, 0.048))
-
-
-func _curtains(center: Vector3, width: float) -> void:
-	_box("wood", center + Vector3(0, 0.74, 0), Vector3(width * 1.10, 0.07, 0.06))
-	for index in 6:
-		for side in [-1.0, 1.0]:
-			var x: float = side * (width * 0.51 - index * 0.071)
-			var z := 0.057 + (index % 2) * 0.064
-			var fabric := "linen" if index % 2 == 0 else "paper"
-			_box(fabric, center + Vector3(x, 0.295, z), Vector3(0.10, 0.89, 0.074))
 
 
 func _table(center: Vector3, size: Vector2, height: float, top: String) -> void:
@@ -513,8 +549,8 @@ func _planter(at: Vector3, container: String) -> void:
 
 func _sign_post(at: Vector3, title: String, paint: String) -> void:
 	_box("steel", at + Vector3(0, 1.163, 0), Vector3(0.062, 2.31, 0.062))
-	_box(paint, at + Vector3(0, 2.15, 0.049), Vector3(1.03, 0.32, 0.061))
-	_text(title, at + Vector3(0, 2.153, 0.083), 0.0072, 23, "#e6d9bd")
+	_box(paint, at + Vector3(0, 2.15, 0.049), Vector3(1.93, 0.35, 0.061))
+	_text(title, at + Vector3(0, 2.153, 0.083), 0.0042, 37, "#fff1cb")
 
 
 func _path(center: Vector3, size: Vector2) -> void:
@@ -529,13 +565,16 @@ func _path(center: Vector3, size: Vector2) -> void:
 
 
 func _key_mesh(at: Vector3) -> Node3D:
-	var key := Node3D.new()
-	key.position = at
-	add_child(key)
-	_prop(key, "cylinder", "chrome", Vector3(-0.04, 0, 0), Vector3(0.056, 0.009, 0.054))
-	_prop(key, "cube", "chrome", Vector3(0.006, 0, 0), Vector3(0.085, 0.009, 0.018))
-	_prop(key, "cube", "chrome", Vector3(0.042, 0, -0.011), Vector3(0.014, 0.009, 0.033))
-	return key
+	return _object(preload("res://props/sanya_keys.glb"),at,.81,1.51)
+
+
+func _object(scene: PackedScene, at: Vector3, yaw: float, ratio := 1.) -> Node3D:
+	var prop := scene.instantiate() as Node3D
+	prop.position = at
+	prop.rotation.y = yaw
+	prop.scale = Vector3.ONE*ratio
+	add_child(prop)
+	return prop
 
 
 func _lamp(point: Vector3, tint: String, reach: float, energy: float) -> OmniLight3D:
@@ -551,12 +590,14 @@ func _lamp(point: Vector3, tint: String, reach: float, energy: float) -> OmniLig
 
 func _text(title: String, at: Vector3, scale_factor: float, size: int, tint: String, yaw := 0.0) -> Label3D:
 	var label := Label3D.new()
+	label.font = preload("res://ui/fonts/GolosText.ttf")
 	label.text = title
 	label.position = at
 	label.pixel_size = scale_factor
 	label.font_size = size
 	label.outline_size = 0
 	label.modulate = Color(tint)
+	label.visibility_range_end = maxf(21.,scale_factor*size*136.)
 	label.rotation.y = yaw
 	add_child(label)
 	return label
@@ -585,17 +626,11 @@ func _stamp(kind: String, paint: String, at: Vector3, size: Vector3, basis: Basi
 	_shapes[key].poses.append(Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), at))
 
 
-func _prop(parent: Node3D, kind: String, paint: String, at: Vector3, size: Vector3) -> void:
-	var prop := MeshInstance3D.new()
-	prop.mesh = _cube if kind == "cube" else _cylinder
-	prop.material_override = _material(paint)
-	prop.position = at
-	prop.scale = size
-	prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(prop)
+func _leaf_part(paint: String,at: Vector3,size: Vector3) -> void:
+	_stamp("cube",paint,at,size,Basis.IDENTITY)
 
 
-func _flush() -> void:
+func _flush(host: Node3D = self,cast := true) -> void:
 	for group in _shapes.values():
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
@@ -606,19 +641,23 @@ func _flush() -> void:
 		var renderer := MultiMeshInstance3D.new()
 		renderer.multimesh = instances
 		renderer.material_override = _material(group.pigment)
-		renderer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(renderer)
+		if not cast or group.pigment in ["window","amber","club_glow","club_entry"]:
+			renderer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		host.add_child(renderer)
 	_shapes.clear()
 
 
 func _material(paint: String) -> Material:
 	if _materials.has(paint):
 		return _materials[paint]
-	if paint in ["birch", "office_wall", "home_wall", "office_base", "club_wall", "brick", "concrete"]:
-		var worn := ShaderMaterial.new()
-		worn.shader = WORN
-		worn.set_shader_parameter("paint", Color(COLORS[paint]))
-		worn.set_shader_parameter("weathering", 0.56)
+	if paint in ["birch","office_wall","home_wall","office_base","club_wall","brick","concrete","linen","wood","walnut","desk","carpet","club_floor","home_base"]:
+		var kinds := {
+			"birch": Finishes.PLANKS, "brick": Finishes.BRICK, "concrete": Finishes.PAVING,
+			"linen": Finishes.CLOTH, "wood": Finishes.TIMBER, "walnut": Finishes.TIMBER,
+			"desk": Finishes.TIMBER, "carpet": Finishes.CARPET, "club_floor": Finishes.PLANKS
+		}
+		var kind: int = kinds.get(paint, Finishes.PLASTER)
+		var worn := Finishes.surface(Color(COLORS[paint]), kind, .56)
 		_materials[paint] = worn
 	else:
 		var surface := StandardMaterial3D.new()

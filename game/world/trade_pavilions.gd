@@ -21,8 +21,7 @@ var lots := {}
 var paint := ShaderMaterial.new()
 
 func _init() -> void:
-	paint.shader = preload("res://world/brod/frontage.gdshader")
-	paint.set_shader_parameter("paint", preload("res://world/brod/facades.webp"))
+	paint = preload("res://world/brod/finishes.gd").frontage()
 
 func install(region) -> void:
 	lots.clear()

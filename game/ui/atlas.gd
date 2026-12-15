@@ -1,6 +1,6 @@
-extends Control
+extends "res://ui/chart.gd"
 
-const LEGEND := "Бирюзовый круг — ты. Янтарное кольцо — отдельные отказы. Красный круг — тебя знает поселение. Нажми на место для подробностей."
+const LEGEND := "Бирюзовый круг — ты. Янтарное кольцо — отдельные отказы. Красный круг — тебя знает поселение. Выбери название или точку. Масштаб меняется колесом."
 const PAINTING := preload("res://art/atlas/regional_atlas.webp")
 const SEA := Color("#202b28")
 const TRACK := Color(0.95, 0.77, 0.46, 0.76)
@@ -28,8 +28,7 @@ func _init(terrain: Dictionary, reputation: Dictionary, creditors: Array, callba
 	hero_uv = here
 	show_routes = roads_visible
 	custom_minimum_size = Vector2(420, 282)
-	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	focus_mode = Control.FOCUS_NONE
+	prepare()
 
 
 func _draw() -> void:
@@ -44,25 +43,22 @@ func _draw() -> void:
 			_path(line, TRACK, 1.1, span)
 		_path(data.get("mooring", []), Color("#faefce"), 1.6, span)
 	var font := get_theme_default_font()
+	begin_labels()
 	for place: Dictionary in data.get("settlements", []):
 		var at := span.position + Vector2(place.uv) * span.size
 		var status := str(standings.get(place.id, "neutral"))
 		var marked := status == "red"
 		var partial := status == "warning"
-		var radius := 4.4 if place.city else 3.0
+		var radius := 7.0 if over==place.id else (5.2 if place.city else 3.9)
 		if marked:
 			draw_circle(at, radius + 4.0, Color(0.6, 0.06, 0.03, 0.62), true, -1, true)
 		draw_circle(at, radius + 0.9, INK, true, -1, true)
 		draw_circle(at, radius - 0.8, RED if marked else GOLD, true, -1, true)
 		if partial:
 			draw_arc(at, radius + 2.4, -PI * .5, PI * 1.5, 16, WARNING, 1.8, true)
-		if place.city and debts.is_empty():
-			var title := str(place.name)
-			var width := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			var origin := at + Vector2(6, -5)
-			origin.x = minf(origin.x, span.end.x - width - 3)
-			draw_string_outline(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, INK)
-			draw_string(font, origin, title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#fff2d8"))
+		if debts.is_empty():
+			add_point(place.id,place.name,at,3 if place.city else 1)
+	captions(true)
 	if hero_uv.is_finite() and Rect2(Vector2.ZERO, Vector2.ONE).has_point(hero_uv):
 		var here := span.position + hero_uv * span.size
 		draw_arc(here, 7, 0, TAU, 20, INK, 4.2, true)
@@ -76,25 +72,12 @@ func _draw() -> void:
 		draw_circle(pos, 4.5, pin_color)
 		draw_string(font, pos + Vector2(-3, 3), str(serial + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 8, INK)
 		serial += 1
+	controls()
 
 
-func _gui_input(event: InputEvent) -> void:
-	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
-		return
-	if not debts.is_empty():
-		return
-	var span := _span()
-	var nearest := 13.0
-	var selected := ""
-	for place: Dictionary in data.get("settlements", []):
-		var at := span.position + Vector2(place.uv) * span.size
-		var distance: float = at.distance_to(event.position)
-		if distance < nearest:
-			nearest = distance
-			selected = str(place.id)
-	if not selected.is_empty():
-		choose.call(selected)
-		accept_event()
+func _activate(id:String) -> void:
+	if debts.is_empty():
+		choose.call(id)
 
 
 func _span() -> Rect2:
@@ -102,7 +85,7 @@ func _span() -> Rect2:
 	var aspect := float(PAINTING.get_width()) / PAINTING.get_height()
 	var height := minf(available.y, available.x / aspect)
 	var used := Vector2(height * aspect, height)
-	return Rect2((size - used) * 0.5, used)
+	return frame(used)
 
 
 func _path(entries: Variant, color: Color, width: float, span: Rect2) -> void:

@@ -25,6 +25,7 @@ const LostEffects := preload("res://core/lost_effects.gd")
 const HomeResident := preload("res://core/home_resident.gd")
 const Homes := preload("res://world/region_home_instances.gd")
 const Taxi := preload("res://core/taxi_play.gd")
+const SerialPlay := preload("res://core/serial_play.gd")
 
 const PLACES := {
 	"brod_pasture": ["Пастбище и пастух", Vector3(53.2, 0, 256.8)],
@@ -32,6 +33,8 @@ const PLACES := {
 	"taxi_stand": ["Стоянка такси", Vector3(14, 0, 34.7)],
 	"food_court": ["Фудкорт ТЦ", Vector3(20.0, 0, 60.8)],
 	"fairground": ["Ярмарочный павильон", Vector3(24.0, 0, 184.3)],
+	"kickpark": ["Парк „Без сдачи“", Vector3(49.05, .02, 204.5)],
+	"ferris": ["Колесо обозрения", Vector3(65.9, 1.0, 226.04)],
 	"store": ["Продуктовая лавка", Vector3(-8.7, 0, 59.1)],
 	"clothing": ["Сдать одежду", Vector3(-2.4, 0, 145.0)],
 	"groceries": ["Сдать продукты", Vector3(-0.3, 0, 145.0)],
@@ -55,6 +58,8 @@ const PLACES := {
 	"lipki_garden": ["Огороды за баней", Vector3.INF],
 }
 const BROD_MAP := {
+	"brod_fountain": ["Три карася", 1], "brod_lemonade": ["Лимонадная", 1], "brod_overlook": ["Смотровая", 1],
+	"brod_zarechye": ["Часовая площадь", 2], "brod_sunbridge": ["Солнечный мост", 2],
 	"brod_plaza": ["Круглая площадь", 2], "brod_pier": ["Причал", 2],
 	"bridge_north": ["Верхний мост", 2], "bridge_south": ["Мост у устья", 2],
 	"home": ["Садовая, 12", 2], "office": ["Подстанция", 2],
@@ -63,6 +68,8 @@ const BROD_MAP := {
 	"brod_rail_station": ["Электричка", 2], "food_court": ["Фудкорт ТЦ", 2],
 	"brod_night": ["Полночь", 1], "do_poluchki": ["До получки", 2],
 	"river_camp": ["Стоянка у реки", 1], "fairground": ["Ярмарка", 1],
+	"kickpark": ["Парк „Без сдачи“", 1],
+	"ferris": ["Колесо обозрения", 1],
 	"pawnshop": ["Ломбард", 1], "brod_pasture": ["Пастбище", 1],
 	"store": ["Продукты", 1], "taxi_stand": ["Такси", 1],
 	"brod_old_courts": ["Старые дворы", 2], "brod_cooperative": ["Артельный двор", 1],
@@ -93,6 +100,7 @@ var conflict: ConflictPlay
 var missions: RegionalMissions
 var venues: VenuePlay
 var taxi: Taxi
+var serial: SerialPlay
 var transport
 var state: Dictionary
 var shared: Dictionary
@@ -156,9 +164,12 @@ func setup(existing_landscape: Regions = null) -> void:
 	freight = FactoryFreight.new(self)
 	mayor_street = MayorStreet.new(self)
 	lavatory = Lavatory.new(self)
+	serial = SerialPlay.new(self)
 
 
 func _exit_tree() -> void:
+	if serial != null:
+		serial.dispose()
 	if malls != null:
 		malls.dispose()
 	if errands != null:
@@ -195,6 +206,7 @@ func update(delta: float) -> void:
 	taxi.update()
 	crew.update(delta)
 	venues.advance()
+	serial.update(delta)
 	tick += delta
 	if tick < 0.15:
 		return
@@ -223,6 +235,10 @@ func in_transit() -> bool:
 	return (transport != null and transport.riding()) or (taxi != null and taxi.riding()) or (freight != null and freight.riding())
 
 
+func travel_goal(stop_id: String) -> String:
+	return serial.travel_goal(stop_id) if serial != null else ""
+
+
 func spot() -> String:
 	if freight.riding():
 		return freight.spot()
@@ -236,6 +252,9 @@ func spot() -> String:
 		return "fishing"
 	if not friday.room.is_empty() or game.driving:
 		return ""
+	var episode := serial.spot(game.player.position)
+	if not episode.is_empty():
+		return episode
 	var wc := lavatory.spot()
 	if not wc.is_empty():
 		return wc
@@ -282,6 +301,8 @@ func spot() -> String:
 	var best := 2.4
 	var selected := ""
 	for id: String in PLACES:
+		if id in ["kickpark", "ferris"]:
+			continue
 		var target := point(id)
 		if not target.is_finite() or absf(target.y - at.y) > 2.0:
 			continue
@@ -315,6 +336,8 @@ func point(id: String) -> Vector3:
 
 
 func prompt(id: String) -> String:
+	if id.begins_with(SerialPlay.PREFIX):
+		return serial.prompt(id)
 	if id.begins_with(Lavatory.PREFIX):
 		return "E · Кассир привокзального туалета"
 	if id.begins_with(FactoryFreight.PREFIX):
@@ -355,8 +378,8 @@ func prompt(id: String) -> String:
 		"exit_transit":
 			var hint := lost.bus_hint()
 			if not hint.is_empty():
-				return hint
-			return "F / E   ·   Выйти на остановке" if transport.displayed_phase == "arrived" else "Рейс   ·   В пути"
+				return hint if transport.displayed_phase == "arrived" else hint.replace("Выйти на остановке", "Доехать")
+			return "F / E   ·   Выйти на остановке" if transport.displayed_phase == "arrived" else "F / E   ·   Доехать до остановки"
 		"home_near":
 			return "E   ·   Постучать"
 		"fishing":
@@ -370,12 +393,29 @@ func prompt(id: String) -> String:
 	return ""
 
 
+func _venue_route(target: Vector3, label: String) -> Dictionary:
+	# From the council building the straight line to the waterfront runs
+	# through the loading door and cash registers of the shopping centre.
+	# Use the east service lane, then the gap just south of the facade.
+	var here: Vector3 = game.player.global_position
+	var entrance := point("mall_bereg")
+	if not game.driving and entrance.is_finite() and here.distance_squared_to(entrance) < 95. * 95.:
+		var destination := target - entrance
+		var local := here - entrance
+		if destination.z > 0. and destination.z < 28. and absf(destination.x) < 16.:
+			if local.z < -29. and local.x > 1. and local.x < 18.4:
+				return {"name": "В обход галереи", "at": entrance + Vector3(19.35, 0., -34.)}
+			if local.z < -1.8 and local.x > 17.35 and local.x < 25.:
+				return {"name": "Вдоль галереи", "at": entrance + Vector3(19.35, 0., -.20)}
+	return {"name": label, "at": target}
+
+
 func marker() -> Dictionary:
 	var refusal: Dictionary = state.get("refusal_pin",{})
 	if not refusal.is_empty():
 		var target := refusal_point(str(refusal.town),str(refusal.site))
 		if target.is_finite():
-			return {"name":str(refusal.title),"at":target}
+			return _venue_route(target, str(refusal.title))
 	var shopping := malls.marker() if malls != null else {}
 	if not shopping.is_empty():
 		return shopping
@@ -393,7 +433,7 @@ func marker() -> Dictionary:
 	if venues.records.has(selected):
 		var entrance := venues.address(selected)
 		if entrance.is_finite():
-			return {"name": str(venues.records[selected].name), "at": entrance}
+			return _venue_route(entrance, str(venues.records[selected].name))
 	var retail := trade.marker()
 	if not retail.is_empty():
 		return retail
@@ -408,11 +448,14 @@ func marker() -> Dictionary:
 		var crossing := point("brod_shop_crossing")
 		if task.kind == "favor":
 			var at: Vector3 = game.player.position
-			if at.x > 20.2:
-				return {"name": "Выход от ТЦ", "at": point("brod_mall_exit")}
-			if at.x > 16.9 and absf(at.z - 60.2) > 1.0:
-				return {"name": "Пешеходный переход", "at": point("brod_shop_crossing_east")}
-			if at.x > crossing.x:
+			var door := point("brod_mall_exit")
+			var east := point("brod_shop_crossing_east")
+			# Switch before guided walking eases to a stop at a waypoint.
+			if at.x > door.x + 1.48:
+				return {"name": "Выход от ТЦ", "at": door}
+			if at.x > east.x + 1.0 and absf(at.z - east.z) > 1.28:
+				return {"name": "Пешеходный переход", "at": east}
+			if at.x > crossing.x + 1.48:
 				return {"name": "Переход к лавке «Хлеб»", "at": crossing}
 		return {"name": str(task.label), "at": point(str(task.end))}
 	var booked := taxi.marker()
@@ -437,6 +480,9 @@ func marker() -> Dictionary:
 		var address := regions.home(str(destination.home))
 		if address.is_finite():
 			return {"name": str(destination.name), "at": address}
+	var episode := serial.marker()
+	if not episode.is_empty():
+		return episode
 	var chapter: Dictionary = friday.week.state
 	if not chapter.met.has_all(["sanya", "driver_kostya"]):
 		return {"name": "Познакомься с Костей и Саньком", "at": point("taxi_stand")}
@@ -453,6 +499,9 @@ func marker() -> Dictionary:
 
 func objective() -> String:
 	var task: Dictionary = state.task
+	var episode := serial.objective()
+	if not episode.is_empty() and (task.is_empty() or task.kind == "favor" and serial.rules.data.phase == "deliver"):
+		return episode
 	if not task.is_empty():
 		return str(task.label)
 	var week: Dictionary = friday.week.state
@@ -485,6 +534,8 @@ func track_creditor_home(person: String) -> void:
 
 
 func interact(id: String) -> bool:
+	if id.begins_with(SerialPlay.PREFIX):
+		return serial.interact(id)
 	if id.begins_with(Lavatory.PREFIX):
 		return lavatory.panel(id)
 	if id.begins_with(FactoryFreight.PREFIX):
@@ -526,7 +577,7 @@ func interact(id: String) -> bool:
 		"yard_cat_can":
 			lost.view_can()
 		"exit_transit":
-			transport.leave()
+			transport.passenger_action()
 		"fishing":
 			leisure.reel()
 		"casino":
@@ -741,15 +792,22 @@ func _mark_expired_promises() -> void:
 		game._save()
 
 
-func _knock(home_id: String) -> void:
+func _knock(home_id: String, requested := "") -> void:
 	var house: Dictionary = friday.population.homes.get(home_id, {})
 	var occupants: Array = house.get("residents", house.get("people", []))
 	var person: Dictionary = {}
 	var minute := int(friday.absolute_minute)
+	var present := []
+	var priority := -1
+	var street = friday.street_people
 	for id: String in occupants:
-		if friday.population.at(minute, id).get("activity") == "home":
-			person = friday.population.people[id]
-			break
+		if not street.at_door(id, home_id):
+			continue
+		present.append(id)
+		var importance: int = 10 if id == requested else street.conversations.priority(id)
+		if importance > priority:
+			person = friday.population.current_profile(id)
+			priority = importance
 	var title := str(house.get("address", "%s, %d" % [str(house.get("street", "Лесная")), int(house.get("number", 1))]))
 	if person.is_empty():
 		game._open("knock", "ПОДЪЕЗД", title, "За дверью тихо. Хозяев сейчас нет.", [["Отойти", game._close]])
@@ -771,6 +829,10 @@ func _knock(home_id: String) -> void:
 		rows.insert(1, ["Попроситься на ночлег", _guest_request.bind(person, home_id, scene)])
 		if not state.visited.has("helped-" + str(person.id)):
 			rows.insert(1, ["Помочь с покупками  ·  90 ₽", _guest_groceries.bind(person, home_id)])
+	if present.size() > 1:
+		rows.insert(1, ["Позвать другого жильца", street.household.bind(home_id, present)])
+	for action in street.conversations.commitment(str(person.id), home_id):
+		rows.push_front(action)
 	lost.add_house_row(rows, home_id)
 	game._open("knock", title, str(person.name), greeting, rows)
 
@@ -790,10 +852,11 @@ func _home_debt(creditor: String, home_id: String, minute: int) -> String:
 
 
 func _home_conversation(person: Dictionary) -> void:
-	var current: Dictionary = friday.population.at(int(friday.absolute_minute), str(person.id))
-	var line := "Сейчас я дома. Потом пойду на работу. Дело на сегодня — %s." % str(person.get("concern", current.get("place", "смена"))).to_lower()
-	game._open("neighbor", str(person.address), str(person.name),
-		friday.hygiene.social_line(line, "Зайди потом, ладно?"), [["Попрощаться", game._close]])
+	var street = friday.street_people
+	if not street.at_door(str(person.id), str(person.home_id)):
+		_knock(str(person.home_id))
+		return
+	street.conversations.open(str(person.id), str(person.home_id), {}, true)
 
 
 func _update_house() -> void:
@@ -1015,6 +1078,8 @@ func _discharge() -> void:
 
 
 func refusal_point(town: String, site: String) -> Vector3:
+	if site == "paper_stand":
+		return serial.nav.waypoint("town.%s.stop" % town)
 	if site == "toilet":
 		return point("wc_"+town)
 	if site == "mayor_office":
@@ -1057,7 +1122,7 @@ func _address_point(address: String) -> Vector3:
 
 
 func brod_map(wider := false) -> void:
-	var streets := Rect2(-155, -52, 610, 500)
+	var streets := preload("res://sim/blocks.gd").BROD
 	if wider:
 		streets = Rect2(-275, -1050, 1760, 2780)
 	var markers := []

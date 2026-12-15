@@ -1,30 +1,33 @@
 extends Node3D
 
+const Grades := preload("res://world/north/grades.gd")
 const LANDING := preload("res://world/river_landing.gd")
 const LAND := preload("res://world/river_terrain.gdshader")
 const WATER := preload("res://world/river_water.gdshader")
-const LOAM := preload("res://art/canon_sky/road_verge.webp")
+const SURFACES := preload("res://art/city_detail/surfaces.png")
 const NEAR_DEPTH := [69.0, 42.0, 29.0, 20.0, 13.0, 8.0, 4.0, 1.0, 0.0, -2.0, -4.50]
 const WATER_LEVEL := -0.42
+const RAIL_CONTROLS := [Vector2(43.,126.),Vector2(42.6,34.),Vector2(41.8,-64.),
+	Vector2(12.4,-165.),Vector2(-107.1,-277.6),Vector2(-338.1,-392.6),Vector2(-562.7,-505.2)]
+static var _rail: Curve2D
+static var _has_quay := ResourceLoader.exists("res://world/industrial_quay.gd")
 
 var _water_mat := ShaderMaterial.new()
-var _riverbank := StandardMaterial3D.new()
+var _riverside := preload("res://world/brod/riverside.gd").new()
 var _hills := ShaderMaterial.new()
 var _landing := LANDING.new()
 
 
 func _ready() -> void:
-	_riverbank.vertex_color_use_as_albedo = true
-	_riverbank.roughness = 1.0
 	_water_mat.shader = WATER
 	_hills.shader = LAND
-	_hills.set_shader_parameter("loam", LOAM)
-	_add_surface(_shore(false), _riverbank, true)
+	_hills.set_shader_parameter("surfaces",SURFACES)
 	_add_surface(_shore(true), _hills, true)
+	_add_surface(_shore(false), _hills, true)
 	_add_surface(_water(WATER_LEVEL), _water_mat, false)
 	# The ford rests on a bed collision beneath the actual water surface.
 	_collider(_water(-1.29))
-	_riverside_road()
+	_riverside.build(self,near_bank,near_height)
 	add_child(_landing)
 	_landing.configure(near_bank, far_bank, near_height, far_surface_height)
 
@@ -33,14 +36,47 @@ func set_dusk(darkness: float) -> void:
 	_water_mat.set_shader_parameter("darkness", darkness)
 	_hills.set_shader_parameter("darkness", darkness)
 	_landing.set_dusk(darkness)
+	_riverside.set_dusk(darkness)
+
+
+func set_hour(hour: float) -> void:
+	preload("res://world/brod/finishes.gd").water_light(_water_mat,hour)
 
 
 func set_weather(season: int, wet: float) -> void:
+	_water_mat.set_shader_parameter("rain",wet)
 	_hills.set_shader_parameter("autumn", float(season == 1))
 	_hills.set_shader_parameter("snow", float(season == 2))
 	_hills.set_shader_parameter("wet", wet)
-	_riverbank.albedo_color = Color.WHITE.darkened(wet * .22)
-	_riverbank.roughness = 1.0 - wet * .24
+	_riverside.set_weather(season,wet)
+
+
+# Keep tree trunks out of the swept path of the railcar, including the
+# bend that crosses the ridge on its way to Zavodskoe.
+static func near_track(at:Vector2,clearance:=3.85) -> bool:
+	if at.y< -414. or at.y>132. or at.x>59. or at.x< -385.:
+		return false
+	if _rail==null:
+		_rail = Curve2D.new()
+		_rail.bake_interval = 8.5
+		var last := RAIL_CONTROLS.size()-1
+		for i in RAIL_CONTROLS.size():
+			var p:Vector2 = RAIL_CONTROLS[i]
+			var a:Vector2 = RAIL_CONTROLS[maxi(0,i-1)]
+			var b:Vector2 = RAIL_CONTROLS[mini(last,i+1)]
+			var tangent := (b-a).normalized()*minf(p.distance_to(a),p.distance_to(b))*.33
+			_rail.add_point(p,-tangent,tangent)
+	return _rail.get_closest_point(at).distance_squared_to(at)<clearance*clearance
+
+
+# The built-up north quay and the bridge approach have designed planting.
+static func north_town(at:Vector2) -> bool:
+	if not _has_quay:
+		return false
+	return (at.x>=-169. and at.x<=153. and at.y>=-171. and at.y<=-63.) or (
+			at.x>=-133. and at.x<=-51. and at.y>=-63. and at.y<=-57.) or (
+			at.x>=-99. and at.x<=-91. and at.y>=-57. and at.y<=-42.) or (
+			at.x>=-54. and at.x<=-35. and at.y>=-66. and at.y<=-10.)
 
 
 static func near_bank(x: float) -> float:
@@ -62,7 +98,10 @@ static func far_height(x: float, depth: float) -> float:
 	var back := exp(-pow((depth - 220.0 - sin(x * 0.016) * 18.0) / 90.0, 2.0))
 	var distant := back * (25.0 + 12.4 * cos(x * 0.021) + 6.2 * sin(x * 0.047)) * smoothstep(72.0, 158.0, depth)
 	var rolls := sin(x * 0.051 + depth * 0.028) * 2.3 + sin(depth * 0.086 - x * 0.023) * 1.62
-	return lerpf(WATER_LEVEL, 0.17, smoothstep(0.0, 8.0, depth)) + hills * apron * crest + distant + rolls * smoothstep(4.0, 40.0, depth)
+	var natural := lerpf(WATER_LEVEL, 0.17, smoothstep(0.0, 8.0, depth)) + hills * apron * crest + distant + rolls * smoothstep(4.0, 40.0, depth)
+	if _has_quay and depth>8. and depth<138. and x> -178. and x<163.:
+		return Grades.grade(x,far_bank(x)-depth,natural,depth)
+	return natural
 
 
 static func far_surface_height(x: float, depth: float) -> float:
@@ -84,7 +123,12 @@ static func near_height(x: float, depth: float) -> float:
 	return lerpf(WATER_LEVEL, ground, smoothstep(0.0, 4.4, depth))
 
 
-func _shore(far_side: bool) -> ArrayMesh:
+static var _shore_cache := {}
+
+
+static func _bank_grid(far_side:bool) -> Dictionary:
+	if _shore_cache.has(far_side):
+		return _shore_cache[far_side]
 	var path: Array = NEAR_DEPTH
 	if far_side:
 		# Denser rows absorb the difference between the scenery and regional height grids.
@@ -110,6 +154,70 @@ func _shore(far_side: bool) -> ArrayMesh:
 				y = WATER_LEVEL + depth * 0.174
 			strip.append(Vector3(x, y, z))
 		rows.append(strip)
+	var depths := PackedFloat32Array()
+	for depth:float in path:
+		depths.append(depth if far_side else -depth)
+	var data := {"rows":rows,"depths":depths,"width":half_width,"columns":columns}
+	_shore_cache[far_side] = data
+	return data
+
+
+## The earth at the far landing is a second, finer triangulation over the
+## regional height field. Match its rendered triangles and actual collision
+## faces exactly, including the uneven banks and their irregular grid spacing.
+## -INF means no local ground (outside the shores or in the ford).
+static func sample(x:float,z:float) -> float:
+	if absf(x)>381. or z>71. or z< -431.:
+		return -INF
+	var far_side := z < (far_bank(x)+near_bank(x))*.5
+	if not far_side and absf(x)>145.:
+		return -INF
+	var data := _bank_grid(far_side)
+	var width:float = data.width
+	var columns:int = data.columns
+	var depths:PackedFloat32Array = data.depths
+	var rows:Array[PackedVector3Array] = data.rows
+	var depth := (far_bank(x) if far_side else near_bank(x))-z
+	var index := clampi(depths.bsearch(depth)-1,0,depths.size()-2)
+	var col := clampi(floori((x+width)*columns/(2.*width)),0,columns-1)
+	# A column moves at most .88 m. Neighbouring rows can only be crossed
+	# close to a join. In the usual case the first triangle pair suffices.
+	for offset:int in [0,-1,1,-2,2]:
+		var r := index+offset
+		if r<0 or r+1>=rows.size():
+			continue
+		var above := rows[r]
+		var below := rows[r+1]
+		for across:int in [0,-1,1]:
+			var c := col+across
+			if c<0 or c>=columns:
+				continue
+			var height := _face_height(x,z,above[c],below[c],above[c+1])
+			if height!=-INF:
+				return height
+			height = _face_height(x,z,below[c],below[c+1],above[c+1])
+			if height!=-INF:
+				return height
+	return -INF
+
+
+static func _face_height(x:float,z:float,a:Vector3,b:Vector3,c:Vector3) -> float:
+	var ab := b-a
+	var ac := c-a
+	var det := ab.x*ac.z-ac.x*ab.z
+	if absf(det)<.000001:
+		return -INF
+	var u := ((x-a.x)*ac.z-(z-a.z)*ac.x)/det
+	var v := ((z-a.z)*ab.x-(x-a.x)*ab.z)/det
+	if u< -.000001 or v< -.000001 or u+v>1.000001:
+		return -INF
+	return a.y+ab.y*u+ac.y*v
+
+
+func _shore(far_side: bool) -> ArrayMesh:
+	var data := _bank_grid(far_side)
+	var columns:int = data.columns
+	var rows:Array[PackedVector3Array] = data.rows
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for row in range(rows.size() - 1):
@@ -143,16 +251,21 @@ func _strata(vertex: Vector3, far_side: bool) -> Color:
 func _water(level: float) -> ArrayMesh:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var columns := 82
+	# Continue the river to where the regional ground rises above the water.
+	# At the ends of the detailed near bank a wider seam covers the coarser
+	# triangulation, avoiding a dry cut across the river from the high street.
+	var columns := 112
 	for column in columns:
-		var x0 := lerpf(-151.0, 151.0, float(column) / columns)
-		var x1 := lerpf(-151.0, 151.0, float(column + 1) / columns)
-		_water_vertex(mesh, x0, level, near_bank(x0) + 0.18, 0.0)
+		var x0 := lerpf(-206.0, 206.0, float(column) / columns)
+		var x1 := lerpf(-206.0, 206.0, float(column + 1) / columns)
+		var near0 := near_bank(x0) + 0.18 + 11.0*smoothstep(141.,164.,absf(x0))
+		var near1 := near_bank(x1) + 0.18 + 11.0*smoothstep(141.,164.,absf(x1))
+		_water_vertex(mesh, x0, level, near0, 0.0)
 		_water_vertex(mesh, x0, level, far_bank(x0) - 0.18, 1.0)
-		_water_vertex(mesh, x1, level, near_bank(x1) + 0.18, 0.0)
+		_water_vertex(mesh, x1, level, near1, 0.0)
 		_water_vertex(mesh, x0, level, far_bank(x0) - 0.18, 1.0)
 		_water_vertex(mesh, x1, level, far_bank(x1) - 0.18, 1.0)
-		_water_vertex(mesh, x1, level, near_bank(x1) + 0.18, 0.0)
+		_water_vertex(mesh, x1, level, near1, 0.0)
 	mesh.generate_normals()
 	mesh.index()
 	return mesh.commit()
@@ -161,30 +274,6 @@ func _water(level: float) -> ArrayMesh:
 func _water_vertex(mesh: SurfaceTool, x: float, y: float, z: float, edge: float) -> void:
 	mesh.set_uv(Vector2(x * 0.012, edge))
 	mesh.add_vertex(Vector3(x, y, z))
-
-
-func _riverside_road() -> void:
-	var road_points := [Vector3(9.2, -0.029, -12.7), Vector3(9.8, -0.025, -13.4),
-		Vector3(10.7, -0.024, -14.1), Vector3(14.1, -0.023, -14.16),
-		Vector3(18.7, -0.022, -13.55), Vector3(24.1, -0.02, -11.6),
-		Vector3(29.9, -0.020, -8.5), Vector3(36.9, -0.021, -4.9),
-		Vector3(43.1, -0.022, -4.19)]
-	var dark := Color("#4c5050").srgb_to_linear()
-	var mesh := SurfaceTool.new()
-	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for index in range(road_points.size() - 1):
-		var start: Vector3 = road_points[index]
-		var next: Vector3 = road_points[index + 1]
-		var before: Vector3 = road_points[maxi(0, index - 1)]
-		var after: Vector3 = road_points[mini(road_points.size() - 1, index + 2)]
-		var left := (next - before).normalized().cross(Vector3.UP) * 4.91
-		var right := (after - start).normalized().cross(Vector3.UP) * 4.91
-		for vertex in [start - left, start + left, next - right, start + left, next + right, next - right]:
-			mesh.set_color(dark)
-			mesh.add_vertex(vertex)
-	mesh.generate_normals()
-	mesh.index()
-	_add_surface(mesh.commit(), _riverbank, false)
 
 
 func _add_surface(mesh: ArrayMesh, material: Material, collide: bool) -> void:

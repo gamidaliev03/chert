@@ -7,7 +7,7 @@ signal venue_activated(id: String)
 const Atlas := preload("res://world/region_atlas.gd")
 const KunisNight := preload("res://world/kunis_night.gd")
 const ArcadeCabinet := preload("res://art/kunis_slot/slot.tscn")
-const WORN := preload("res://world/worn_surface.gdshader")
+const Finishes := preload("res://world/brod/finishes.gd")
 const Reach := preload("res://core/interaction_reach.gd")
 const CATALOG_PATH := "res://world/data/author_leisure_places.json"
 const LOTS_PER_STREET := 6
@@ -17,10 +17,16 @@ const APPROACH := 2.05
 const LOAD_RADIUS := 148.0
 const KEEP_RADIUS := 178.0
 const STREET_LOTS := [-70.2, -56.0, -41.8, 41.8, 56.0, 70.2]
-const BROD_EAST := [29.3, 82.4, 103.3, 147.9, 159.1, 200.8]
-const BROD_WEST := [38.6, 64.1, 101.4, 127.5, 153.8, 183.0]
-const FACADES := ["#999b81", "#949379", "#849490", "#aa8979", "#a69c87", "#87877e"]
-const ACCENTS := ["#626f5a", "#8a5547", "#486263", "#71594c", "#747373", "#6d5350"]
+const BROD_EAST := [29.3, 82.4, 103.3, 174.83, 159.1, 200.8]
+const BROD_WEST := [38.6, 67.19, 101.4, 127.5, 154.91, 183.0]
+const Kit := preload("res://world/brod/urban_mesh.gd")
+const Shop := preload("res://world/brod/shopfront.gd")
+const FACADES := Shop.EXTERIORS
+const ACCENTS := Shop.ACCENTS
+const SURFACES := {
+	"stone":Kit.PLASTER, "putty":Kit.PLASTER, "wood":Kit.TIMBER, "floor":Kit.TIMBER,
+	"tin":Kit.METAL, "steel":Kit.METAL, "brick":Kit.BRICK, "amber":Kit.BULB,
+}
 const DRESS := {
 	"stone": "#b2a48f", "shadow": "#574e48", "tin": "#505652", "steel": "#77827a",
 	"wood": "#775b46", "brick": "#846e60", "amber": "#ddb67c", "paper": "#e7d9b9", "pine": "#4d6c59",
@@ -34,10 +40,23 @@ var _locker_weighted := false
 var _opened := {}
 var _status_text := {}
 var _palette := {}
-var _batches := {}
+var _batch: Kit
+var _paint := Finishes.frontage()
 var _shape := BoxMesh.new()
 var _follow_at := Vector3.INF
 var _neon_paints := {}
+
+
+func _ready() -> void:
+	add_to_group("brod_interiors")
+
+
+func daylight(hour: float) -> void:
+	_paint.set_shader_parameter("night",1.-smoothstep(.12,.7,Finishes.daylight(hour)))
+
+
+func weather(wet: float) -> void:
+	_paint.set_shader_parameter("wet",wet)
 
 
 func configure(regions: Node3D, source: Variant = null) -> bool:
@@ -258,11 +277,13 @@ func _spawn_front(data: Dictionary) -> void:
 	group.position = data.door
 	group.rotation.y = data.yaw
 	add_child(group)
-	_batches.clear()
+	_batch = Kit.new()
 	var frontage := StaticBody3D.new()
 	frontage.name = "StorefrontCollision"
 	group.add_child(frontage)
 	var variant := posmod(str(data.id).hash(), FACADES.size())
+	if data.settlement == "brod":
+		variant = Shop.COLOURS.get(data.get("kind",""),variant)
 	var facade_key := str(FACADES[variant])
 	var accent_key := str(ACCENTS[variant])
 	_box("stone", Vector3(0, -0.093, -2.80), Vector3(6.53, 0.203, 5.71))
@@ -302,7 +323,9 @@ func _spawn_front(data: Dictionary) -> void:
 		locker_prop.position = Vector3(-1.39, 1.052, -2.85)
 		group.add_child(locker_prop)
 		locker_prop.call("set_weighted", _locker_weighted)
-	_flush(group)
+	Shop.facade(_batch,str(data.get("kind","")),Color(accent_key),data.has("night_slot"))
+	_batch.finish(group,_paint)
+	_batch = null
 	var status := _make_status(group, Vector3(1.86, 0.56, 0.12), _status_text.get(data.id, ""))
 	_active[data.id] = {"scene": group, "status": status,
 		"hinge": _door(group, accent_key, bool(_opened.get(data.id, false)))}
@@ -439,9 +462,12 @@ func _make_sign(group: Node3D, title: String) -> void:
 	var label := Label3D.new()
 	label.name = "Nameplate"
 	label.position = Vector3(0, 2.94, 0.218)
-	label.text = title
+	label.text = title.to_upper()
+	label.font = preload("res://ui/fonts/GolosText.ttf")
+	label.visibility_range_end = 49.
+	label.double_sided = false
 	label.font_size = 52
-	label.pixel_size = minf(0.009, 5.50 / (28.9 * maxf(1.0, float(title.length()))))
+	label.pixel_size = minf(0.009, 5.41 / (34.84 * maxf(1.0, float(title.length()))))
 	label.modulate = Color("#f5e4c5")
 	label.outline_size = 2
 	label.outline_modulate = Color("#3b3129")
@@ -456,6 +482,8 @@ func _make_status(group: Node3D, at: Vector3, text: String) -> Label3D:
 	_single(plaque, "shadow", Vector3.ZERO, Vector3(2.22, 0.31, 0.068))
 	var label := Label3D.new()
 	label.position.z = 0.039
+	label.visibility_range_end = 23.
+	label.double_sided = false
 	label.font_size = 36
 	label.modulate = Color("#f3dfbd")
 	label.outline_size = 0
@@ -502,11 +530,16 @@ func _door(group: Node3D, trim: String, opened: bool) -> Node3D:
 	leaf.sync_to_physics = false
 	hinge.add_child(leaf)
 	_collider(leaf, Vector3(0.62, 1.02, 0), Vector3(1.24, 2.04, 0.101))
-	_single(leaf, trim, Vector3(0.62, 1.02, 0.0), Vector3(1.24, 2.04, 0.101))
-	_single(leaf, "wood", Vector3(0.62, 0.63, 0.058), Vector3(1.05, 1.09, 0.033))
-	_single(leaf, "glass", Vector3(0.62, 1.61, 0.061), Vector3(0.91, 0.57, 0.035))
+	_batch = Kit.new()
+	_box(trim, Vector3(0.62, 1.02, 0.0), Vector3(1.24, 2.04, 0.101))
+	_box("wood", Vector3(0.62, 0.63, 0.058), Vector3(1.05, 1.09, 0.033))
+	_box("glass", Vector3(0.62, 1.61, 0.061), Vector3(0.91, 0.57, 0.035))
 	for direction in [-1.0, 1.0]:
-		_single(leaf, "steel", Vector3(1.10, 1.03, direction * 0.09), Vector3(0.116, 0.055, 0.087))
+		_box("steel", Vector3(1.10, 1.03, direction * 0.09), Vector3(0.116, 0.055, 0.087))
+	_box("wood", Vector3(.62,1.248,.063), Vector3(1.106,.061,.041))
+	_box("amber", Vector3(.62,1.937,.064), Vector3(.91,.037,.041))
+	_batch.finish(leaf,_paint)
+	_batch = null
 	return hinge
 
 
@@ -520,8 +553,16 @@ func _box(paint: String, center: Vector3, size: Vector3) -> void:
 
 
 func _record(paint: String, center: Vector3, size: Vector3, basis: Basis) -> void:
-	var transforms: Array = _batches.get_or_add(paint, [])
-	transforms.append(Transform3D(Basis(basis.x * size.x, basis.y * size.y, basis.z * size.z), center))
+	var tile: int = Kit.PLASTER if paint in FACADES else SURFACES.get(paint,Kit.SOLID)
+	var tone := Color(DRESS.get(paint,paint))
+	_batch.origin = center
+	_batch.rotation = basis
+	_batch.box(Vector3.ZERO,size,tile,tone)
+	# Undersides of ceilings, lamps and awnings are visible from inside.
+	if center.y > 1.8:
+		var half := size*.5
+		_batch.quad(-half,Vector3(half.x,-half.y,-half.z),Vector3(half.x,-half.y,half.z),
+			Vector3(-half.x,-half.y,half.z),Vector3.DOWN,tile,Vector2.ONE,tone)
 
 
 func _collider(body: PhysicsBody3D, center: Vector3, size: Vector3, basis := Basis.IDENTITY) -> void:
@@ -531,23 +572,6 @@ func _collider(body: PhysicsBody3D, center: Vector3, size: Vector3, basis := Bas
 	node.shape = bounds
 	node.transform = Transform3D(basis, center)
 	body.add_child(node)
-
-
-func _flush(group: Node3D) -> void:
-	for paint in _batches:
-		var stamps: Array = _batches[paint]
-		var geometry := MultiMesh.new()
-		geometry.transform_format = MultiMesh.TRANSFORM_3D
-		geometry.mesh = _shape
-		geometry.instance_count = stamps.size()
-		for index in stamps.size():
-			geometry.set_instance_transform(index, stamps[index])
-		var visuals := MultiMeshInstance3D.new()
-		visuals.multimesh = geometry
-		visuals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		visuals.material_override = _material(paint)
-		group.add_child(visuals)
-	_batches.clear()
 
 
 func _single(parent: Node3D, paint: String, center: Vector3, size: Vector3) -> void:
@@ -562,21 +586,10 @@ func _single(parent: Node3D, paint: String, center: Vector3, size: Vector3) -> v
 
 func _material(paint: String) -> Material:
 	if not _palette.has(paint):
-		if paint in FACADES or paint == "putty":
-			var weathered := ShaderMaterial.new()
-			weathered.shader = WORN
-			weathered.set_shader_parameter("paint", Color(DRESS.get(paint, paint)))
-			weathered.set_shader_parameter("weathering", 0.57)
-			_palette[paint] = weathered
-		else:
-			var coat := StandardMaterial3D.new()
-			coat.albedo_color = Color(DRESS.get(paint, paint))
-			coat.roughness = 0.88
-			if paint == "amber":
-				coat.emission_enabled = true
-				coat.emission = coat.albedo_color
-				coat.emission_energy_multiplier = 0.48
-			_palette[paint] = coat
+		var coat := StandardMaterial3D.new()
+		coat.albedo_color = Color(DRESS.get(paint, paint))
+		coat.roughness = .88
+		_palette[paint] = coat
 	return _palette[paint]
 
 

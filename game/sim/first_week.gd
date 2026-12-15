@@ -72,7 +72,7 @@ func advance(minute: int) -> void:
 	if campaign.progress.intro != "passed":
 		return
 	if int(state.fed_since) < 0:
-		state.fed_since = mini(minute, Campaign.FIRST_DEADLINE)
+		state.fed_since = mini(minute, int(campaign.progress.get("signed_at",Campaign.FIRST_DEADLINE)))
 		state.food_sample = state.fed_since
 	var elapsed := maxi(0, minute - int(state.food_sample))
 	state.food_minutes = maxi(0, int(state.food_minutes) - elapsed)

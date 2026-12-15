@@ -66,6 +66,8 @@ func panel(site: String) -> Dictionary:
 			if not state.mother_agreed and (state.forgiven or not state.pledged_by_hero):
 				options.append(["Предложить маме поехать на остров", "invite_mother"])
 		"family":
+			if not campaign.ledger.credit.document().is_empty():
+				return {"title":"СЕМЕЙНЫЙ КРЕДИТ","line":"«Тём, без паспорта нас развернут. Он где-то в «"+str(campaign.ledger.credit.document().name)+"»?»","options":[]}
 			line = "«Двадцать тысяч на меня, подпись твоя тоже. Через три дня банку двадцать три. Двенадцать отдашь мастеру. Остальное придержи на платёж». Валентина придвигает телефон."
 			if str(state.get("family_contract", "")).is_empty() and (not state.pledged_by_hero or state.forgiven):
 				options.append(["Обещать платить и забрать деньги", "accept_family"])

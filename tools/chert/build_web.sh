@@ -4,31 +4,22 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 engine="${GODOT:-godot}"
 target="${1:?Укажите каталог веб-сборки}"
-stamp="${2:-$(git -C "$repo" rev-parse --short=12 HEAD)}"
-[[ "$stamp" =~ ^[a-zA-Z0-9._-]+$ ]]
+stamp="${2:-$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || printf '%s' local)}"
+[[ "$stamp" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || { echo "Неверный номер сборки"; exit 2; }
 mkdir -p "$target"
 target="$(cd "$target" && pwd)"
 versioned="$target/builds/$stamp"
 mkdir -p "$versioned"
 
-log="$(mktemp "${TMPDIR:-/tmp}/chert-godot.XXXXXXXX")"
-trap 'rm -f "$log"' EXIT
-run_godot() {
-    if ! "$engine" --headless --path "$repo/game" "$@" >"$log" 2>&1; then
-        cat "$log"
-        return 1
-    fi
-    cat "$log"
-    if grep -Eq '(^|[^A-Za-z])(SCRIPT ERROR|ERROR:)' "$log"; then
-        return 1
-    fi
-}
-
-run_godot --editor --import
-for script in "$repo"/game/tests/*_test.gd; do
-    run_godot --script "res://tests/$(basename "$script")"
-done
-run_godot --export-release Pages "$versioned/index.html"
+# An isolated project name and user profile protect the player's actual save files.
+args=(--engine "$engine" --release "$versioned/index.html")
+if [[ -n "${CHERT_TEST_LOGS:-}" ]]; then
+    args+=(--logs "$CHERT_TEST_LOGS")
+fi
+python3 "$repo/tools/chert/check_game.py" "${args[@]}"
+if [[ -n "${3:-}" ]]; then
+    python3 "$repo/tools/chert/one_file.py" "$versioned" "$3"
+fi
 python3 - "$target" "$stamp" <<'PY'
 import gzip
 import shutil

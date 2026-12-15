@@ -3,6 +3,7 @@ extends Node3D
 ## Supply the active region's height sampler and, when available, its ground colors.
 
 const Atlas := preload("res://world/region_atlas.gd")
+const Bank := preload("res://world/riverback.gd")
 const SURFACE := preload("res://world/distant_terrain.gdshader")
 
 const CELL_SIZE := 240.0
@@ -10,6 +11,15 @@ const CAMERA_FAR := 4800.0
 const SEA_LEVEL := -0.44
 const SIDE_STEPS := 80
 const PERIMETER := SIDE_STEPS * 4
+# In the browser a synchronous pass over all forest scales used to cost
+# an entire frame. Only publish finished buffers together; a border crossing
+# cancels a partial build without ever removing the previous horizon.
+const TREE_RINGS:=[
+	[25,.0,630.,.51],
+	[43,606.,1330.,.53],
+	[66,1280.,2290.,.43],
+	[103,2175.,3090.,.30],
+]
 const SAMPLE_BUDGET := 320
 const MAX_SAMPLE_USEC := 4800
 const BACKFILL := 360.0
@@ -34,13 +44,12 @@ var _color_at: Callable
 var _outer_height_at: Callable
 var _seed := 2451
 var _terrain_tint := ShaderMaterial.new()
-var _forest_tint := ShaderMaterial.new()
 var _grove_noise := FastNoiseLite.new()
 var _terrain: MeshInstance3D
 var _conifers: Array[MultiMeshInstance3D] = []
 var _broadleaf: Array[MultiMeshInstance3D] = []
-var _pine_mesh: ArrayMesh
-var _round_mesh: ArrayMesh
+var _pine_mesh: QuadMesh
+var _round_mesh: QuadMesh
 var _roads_by_cell := {}
 var _working := IDLE
 var _ready_cell := IDLE
@@ -55,12 +64,17 @@ var _build_begin := 0
 var _build_cpu_us := 0
 var _source_samples := 0
 var _stats := {}
+var _indices:=PackedInt32Array()
+var _pine_work:=[]
+var _leaf_work:=[]
+var _band:=0
+var _row:=0
+var _normal_work:=PackedVector3Array()
+var _normal_ring:=0
 
 
 func _ready() -> void:
 	_terrain_tint.shader = SURFACE
-	_forest_tint.shader = SURFACE
-	_forest_tint.set_shader_parameter("crown", true)
 	_terrain = MeshInstance3D.new()
 	_terrain.name = "OuterTerrainSurface"
 	_terrain.material_override = _terrain_tint
@@ -116,11 +130,18 @@ func follow(position: Vector3, immediate := false) -> void:
 
 
 func set_hour(hour: float) -> void:
-	var light := smoothstep(-0.14, 0.31, sin((hour - 6.0) * TAU / 24.0))
+	var light := preload("res://world/brod/finishes.gd").daylight(hour)
 	var twilight := 1.0 - smoothstep(0.0, 1.08, minf(absf(hour - 6.22), absf(hour - 18.67)))
-	for material in [_terrain_tint, _forest_tint]:
-		material.set_shader_parameter("daylight", light)
-		material.set_shader_parameter("twilight", twilight)
+	_terrain_tint.set_shader_parameter("daylight", light)
+	_terrain_tint.set_shader_parameter("twilight", twilight)
+
+
+func set_season(season: int) -> void:
+	if _round_mesh == null:
+		return
+	_round_mesh.material.set_shader_parameter("fall",1. if season == 1 else 0.)
+	for mesh in [_pine_mesh,_round_mesh]:
+		mesh.material.set_shader_parameter("snow",1. if season == 2 else 0.)
 
 
 func stats() -> Dictionary:
@@ -135,6 +156,12 @@ func _prepare(target: Vector2i) -> void:
 	_working = target
 	_center = (Vector2(target) + Vector2(0.5, 0.5)) * CELL_SIZE
 	_cursor = 0
+	_pine_work=[[],[],[],[]]
+	_leaf_work=[[],[],[],[]]
+	_band=0
+	_row=0
+	_normal_ring=0
+	_normal_work=PackedVector3Array()
 	var count := PERIMETER * RADII.size()
 	_vertices.resize(count)
 	_uv.resize(count)
@@ -169,9 +196,35 @@ func _advance(budget: int, immediate := false) -> void:
 			_interpolate_ring(ring, stride)
 		if not immediate and _cursor % 8 == 0 and Time.get_ticks_usec() - run_begin >= MAX_SAMPLE_USEC:
 			break
-	_build_cpu_us += Time.get_ticks_usec() - run_begin
 	if _cursor == count:
+		if _indices.is_empty():
+			_indices=_make_indices()
+		_finish_parts(immediate,run_begin)
+	_build_cpu_us += Time.get_ticks_usec() - run_begin
+	if _band>TREE_RINGS.size():
 		_publish()
+
+
+func _finish_parts(immediate:bool,started:int) -> void:
+	if _normal_work.is_empty():
+		_normal_work.resize(_vertices.size())
+	while _normal_ring<RADII.size():
+		if not immediate and Time.get_ticks_usec()-started>=MAX_SAMPLE_USEC:
+			return
+		_normals(_normal_ring)
+		_normal_ring+=1
+	while _band<TREE_RINGS.size():
+		if not immediate and Time.get_ticks_usec()-started>=MAX_SAMPLE_USEC:
+			return
+		var spec:Array=TREE_RINGS[_band]
+		var done:=_woods_at_scale(_pine_work,_leaf_work,spec[0],spec[1],spec[2],spec[3],_row,8)
+		_row+=8
+		if done:
+			_band+=1
+			_row=0
+	if _band==TREE_RINGS.size() and (immediate or Time.get_ticks_usec()-started<MAX_SAMPLE_USEC):
+		_plant_shelterbelts(_pine_work,_leaf_work)
+		_band+=1
 
 
 func _stride(ring: int) -> int:
@@ -224,8 +277,7 @@ func _ground_color(at: Vector2, height: float) -> Color:
 	return coast.lerp(low, smoothstep(-0.75, 3.8, height))
 
 
-func _publish() -> void:
-	var finish_begin := Time.get_ticks_usec()
+func _make_indices() -> PackedInt32Array:
 	var indices := PackedInt32Array()
 	indices.resize((RADII.size() - 1) * PERIMETER * 6)
 	var write := 0
@@ -240,22 +292,29 @@ func _publish() -> void:
 			indices[write + 4] = a + PERIMETER
 			indices[write + 5] = next + PERIMETER
 			write += 6
+	return indices
+
+
+func _publish() -> void:
+	var finish_begin:=Time.get_ticks_usec()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _vertices
-	arrays[Mesh.ARRAY_NORMAL] = _normals()
+	arrays[Mesh.ARRAY_NORMAL] = _normal_work
 	arrays[Mesh.ARRAY_COLOR] = _colors
 	arrays[Mesh.ARRAY_TEX_UV] = _uv
-	arrays[Mesh.ARRAY_INDEX] = indices
+	arrays[Mesh.ARRAY_INDEX] = _indices
 	var continuous := ArrayMesh.new()
 	continuous.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_terrain.mesh = continuous
-	var trees := _tree_instances()
 	for side in 4:
-		_install_groves(_conifers[side], trees[0][side], _pine_mesh)
-		_install_groves(_broadleaf[side], trees[1][side], _round_mesh)
+		_install_groves(_conifers[side], _pine_work[side], _pine_mesh)
+		_install_groves(_broadleaf[side], _leaf_work[side], _round_mesh)
+	_pine_work.clear()
+	_leaf_work.clear()
+	_normal_work=PackedVector3Array()
 	_stats = {
-		"cell": _working, "vertices": _vertices.size(), "terrain_triangles": indices.size() / 3,
+		"cell": _working, "vertices": _vertices.size(), "terrain_triangles": _indices.size() / 3,
 		"trees": _instance_count(_conifers) + _instance_count(_broadleaf),
 		"forest_draw_groups": 8, "terrain_samples": _source_samples,
 		"sample_cpu_ms": _build_cpu_us * 0.001,
@@ -268,29 +327,14 @@ func _publish() -> void:
 	set_process(false)
 
 
-func _normals() -> PackedVector3Array:
-	var result := PackedVector3Array()
-	result.resize(_vertices.size())
-	for r in RADII.size():
-		var low := maxi(r - 1, 0) * PERIMETER
-		var high := mini(r + 1, RADII.size() - 1) * PERIMETER
-		var row := r * PERIMETER
-		for i in PERIMETER:
-			var tangent := _vertices[row + (i + 1) % PERIMETER] - _vertices[row + (i - 1 + PERIMETER) % PERIMETER]
-			var outward := _vertices[high + i] - _vertices[low + i]
-			result[row + i] = tangent.cross(outward).normalized()
-	return result
-
-
-func _tree_instances() -> Array:
-	var pine := [[], [], [], []]
-	var broad := [[], [], [], []]
-	_woods_at_scale(pine, broad, 25, 0.0, 630.0, 0.51)
-	_woods_at_scale(pine, broad, 43, 606.0, 1330.0, 0.53)
-	_woods_at_scale(pine, broad, 66, 1280.0, 2290.0, 0.43)
-	_woods_at_scale(pine, broad, 103, 2175.0, 3090.0, 0.30)
-	_plant_shelterbelts(pine, broad)
-	return [pine, broad]
+func _normals(r:int) -> void:
+	var low:=maxi(r-1,0)*PERIMETER
+	var high:=mini(r+1,RADII.size()-1)*PERIMETER
+	var row:=r*PERIMETER
+	for i:int in PERIMETER:
+		var tangent:=_vertices[row+(i+1)%PERIMETER]-_vertices[row+(i-1+PERIMETER)%PERIMETER]
+		var outward:=_vertices[high+i]-_vertices[low+i]
+		_normal_work[row+i]=tangent.cross(outward).normalized()
 
 
 func _plant_shelterbelts(pine: Array, broad: Array) -> void:
@@ -311,7 +355,7 @@ func _plant_shelterbelts(pine: Array, broad: Array) -> void:
 				var at := beginning.lerp(ending, float(column) / span)
 				at += side * (row * 10.6 + variation * 6.1 + sin(column * 0.65) * 5.42)
 				at += (ending - beginning).normalized() * (_hash(noise_cell, 256) - 0.5) * 6.0
-				if _on_road(at):
+				if _on_road(at) or Bank.north_town(at) or Bank.near_track(at):
 					continue
 				var delta := at - _center
 				var radius := maxf(absf(delta.x), absf(delta.y))
@@ -330,10 +374,10 @@ func _quarter(delta: Vector2) -> int:
 	return 0 if delta.y < 0.0 else 2
 
 
-func _woods_at_scale(pine: Array, broad: Array, spacing: int, low: float, high: float, occupancy: float) -> void:
+func _woods_at_scale(pine: Array, broad: Array, spacing: int, low: float, high: float, occupancy: float, offset_z:int,rows:int) -> bool:
 	var low_cell := Vector2i(((_center - Vector2.ONE * high) / float(spacing)).floor())
 	var high_cell := Vector2i(((_center + Vector2.ONE * high) / float(spacing)).floor())
-	for z in range(low_cell.y, high_cell.y + 1):
+	for z in range(low_cell.y+offset_z,mini(high_cell.y+1,low_cell.y+offset_z+rows)):
 		for x in range(low_cell.x, high_cell.x + 1):
 			var grid := Vector2i(x, z)
 			var spin := _hash(grid, 11)
@@ -348,7 +392,7 @@ func _woods_at_scale(pine: Array, broad: Array, spacing: int, low: float, high: 
 			var grove := _grove_noise.get_noise_2d(at.x, at.y)
 			if grove < (0.015 if spacing == 25 else 0.05) and (_hash(grid, 94) > 0.079 or grove < -0.29):
 				continue
-			if _near_settlement(at) or _on_road(at):
+			if _near_settlement(at) or _on_road(at) or Bank.north_town(at) or Bank.near_track(at):
 				continue
 			var height := _display_height(delta) if range_xz >= SEAM else float(_height_at.call(at.x, at.y))
 			if height < 1.44 or height > 181.0:
@@ -364,6 +408,7 @@ func _woods_at_scale(pine: Array, broad: Array, spacing: int, low: float, high: 
 			var side := _quarter(delta)
 			var variant: Array = pine[side] if grove > 0.12 or at.y < -1820.0 else broad[side]
 			variant.append([foot, float(spin) * TAU, size, tint])
+	return low_cell.y+offset_z+rows>high_cell.y
 
 
 func _reserve_roads(provider: Object) -> void:
@@ -467,13 +512,12 @@ func _hash(grid: Vector2i, salt: int) -> float:
 func _forest_batch(label: String) -> MultiMeshInstance3D:
 	var batch := MultiMeshInstance3D.new()
 	batch.name = label
-	batch.material_override = _forest_tint
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(batch)
 	return batch
 
 
-func _install_groves(batch: MultiMeshInstance3D, instances: Array, model: ArrayMesh) -> void:
+func _install_groves(batch: MultiMeshInstance3D, instances: Array, model: QuadMesh) -> void:
 	var forests := MultiMesh.new()
 	forests.transform_format = MultiMesh.TRANSFORM_3D
 	forests.use_colors = true
@@ -488,41 +532,18 @@ func _install_groves(batch: MultiMeshInstance3D, instances: Array, model: ArrayM
 	batch.multimesh = forests
 
 
-func _forest_shape(pine: bool) -> ArrayMesh:
-	var canopy := SurfaceTool.new()
-	canopy.begin(Mesh.PRIMITIVE_TRIANGLES)
-	canopy.set_smooth_group(-1)
-	_crown_band(canopy, Vector3.ZERO, [0.03, 2.3], [0.27, 0.16], Color("#655c4a"))
-	if pine:
-		_crown_band(canopy, Vector3(0, 0.80, 0), [0.36, 0.80, 3.20], [0.54, 2.00, 0.18], Color("#536b52"))
-		_crown_band(canopy, Vector3(0.12, 2.22, -0.07), [0.36, 0.74, 3.60], [0.34, 1.61, 0.045], Color("#64785b"))
-		_crown_band(canopy, Vector3(0.08, 3.74, -0.03), [0.30, 0.69, 2.95], [0.27, 1.08, 0.026], Color("#6e805f"))
-	else:
-		_crown_band(canopy, Vector3(-0.51, 1.26, -0.19), [0.16, 0.62, 1.73, 3.08, 3.85], [0.51, 1.28, 2.48, 1.77, 0.18], Color("#60764f"))
-		_crown_band(canopy, Vector3(0.94, 2.12, 0.32), [0.25, 1.09, 2.20, 3.10, 3.71], [0.56, 1.79, 2.23, 1.43, 0.12], Color("#748660"))
-	canopy.generate_normals()
-	canopy.index()
-	return canopy.commit()
-
-
-func _crown_band(mesh: SurfaceTool, center: Vector3, y: Array, widths: Array, coat: Color) -> void:
-	const FACETS := 6
-	for layer in range(y.size() - 1):
-		for side in FACETS:
-			var angle := side * TAU / FACETS
-			var next := ((side + 1) % FACETS) * TAU / FACETS
-			var bottom_left := _crown_point(center, angle, layer, float(y[layer]), float(widths[layer]))
-			var bottom_right := _crown_point(center, next, layer, float(y[layer]), float(widths[layer]))
-			var top_left := _crown_point(center, angle, layer + 1, float(y[layer + 1]), float(widths[layer + 1]))
-			var top_right := _crown_point(center, next, layer + 1, float(y[layer + 1]), float(widths[layer + 1]))
-			var shade := coat.lerp(Color("#91a17a"), 0.08 * layer + 0.14 * (0.5 + sin(side * 3.53) * 0.5))
-			for point in [bottom_left, bottom_right, top_left, bottom_right, top_right, top_left]:
-				mesh.set_color(shade)
-				mesh.set_uv(Vector2(0.0, 1000.0))
-				mesh.add_vertex(point)
-
-
-func _crown_point(center: Vector3, angle: float, layer: int, height: float, radius: float) -> Vector3:
-	var rotate := angle + (layer % 2) * 0.14
-	var variation := 0.92 + sin(angle * 3.0 + layer * 1.01) * 0.10
-	return center + Vector3(cos(rotate) * radius * variation, height, sin(rotate) * radius * variation)
+# These are the outer forest belts, visible only beyond the detailed tree zone.
+# Their four-sided atlas is baked from the same birches and pines along the river.
+func _forest_shape(pine: bool) -> QuadMesh:
+	var canopy := QuadMesh.new()
+	var side := 7.85 if pine else 7.06
+	canopy.size = Vector2(side,side)
+	canopy.center_offset = Vector3(0.,side*.5,0.)
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://world/brod/grove_lod.gdshader")
+	var needles := preload("res://art/canon_grove/pine_far.png")
+	var leaves := preload("res://art/canon_grove/birch_far.png")
+	paint.set_shader_parameter("atlas", needles if pine else leaves)
+	paint.set_shader_parameter("horizon",true)
+	canopy.material = paint
+	return canopy

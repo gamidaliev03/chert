@@ -2,6 +2,9 @@ extends RefCounted
 
 const Transport = preload("res://sim/transport.gd")
 const Population = preload("res://sim/population.gd")
+const Routine := preload("res://sim/routine.gd")
+const WATER_PRICE := 60
+const SANDWICH_PRICE := 130
 const BUS = preload("res://vehicles/minibus.glb")
 const TRAIN = preload("res://vehicles/railcar.glb")
 const STICKER = preload("res://world/textures/brewery-horse.webp")
@@ -37,7 +40,7 @@ func _init(open_world, running_game, belongings = null) -> void:
 
 func panel(stop_id: String) -> bool:
 	var stop: Vector3 = world.regions.stop(stop_id)
-	if not stop.is_finite() or _flat_distance(game.player.global_position, stop) > 6.0:
+	if riding() or not stop.is_finite() or _flat_distance(game.player.global_position, stop) > 6.0:
 		return false
 	var rows: Array = []
 	var now := _minute()
@@ -50,6 +53,8 @@ func panel(stop_id: String) -> bool:
 		]
 		if trip.has("sponsor"):
 			body += " Место согласовано с проходной."
+		if trip.has("parcels"):
+			body += " Почтовая сумка в багажнике. Водитель сдаст её у остановки."
 		match str(status.phase):
 			"boarding":
 				rows.append(["Сесть на рейс", _board.bind(stop_id)])
@@ -58,19 +63,38 @@ func panel(stop_id: String) -> bool:
 			"missed":
 				rows.append(["Поменять билет на следующий рейс", _buy.bind(stop_id, trip.to)])
 	elif status.is_empty():
+		var preferred := ""
+		if world.has_method("travel_goal"):
+			preferred = str(world.travel_goal(stop_id))
 		for trip in tickets.trips(stop_id, now):
 			if _complete_route(trip):
+				var price := tickets.fare(HERO, trip)
+				var depart := _clock(int(trip.depart))
+				if floori(int(trip.depart) / 1440.0) > floori(now / 1440.0):
+					depart = "завтра " + depart
+				var label := "%s  ·  %s" % [_label(str(trip.to)), depart]
+				var row: Array
 				if trip.kind == "bus" and not tickets.seat_invitation(HERO, stop_id, str(trip.to)).is_empty():
-					rows.append(["%s · %s · место от проходной" % [_label(trip.to), _clock(int(trip.depart))],
-						_buy.bind(stop_id, trip.to, true)])
+					row = [label + " · место от проходной", _buy.bind(stop_id, trip.to, true)]
+				elif price > tickets.ledger.balance(HERO):
+					row = [label + " · везти почту за билет", _mail.bind(stop_id, trip.to)]
 				else:
-					rows.append(["%s   ·   %s   ·   %d ₽" % [
-						_label(trip.to), _clock(int(trip.depart)), tickets.fare(HERO, trip),
-					], _buy.bind(stop_id, trip.to)])
+					row = [label + " · %d ₽" % price, _buy.bind(stop_id, trip.to)]
+				if preferred == trip.to:
+					row[0] = "◆ " + str(row[0])
+					rows.push_front(row)
+					body = "По пути к цели · " + _label(preferred)
+				else:
+					rows.append(row)
 		if rows.is_empty():
 			body = "Ближайших рейсов здесь пока нет."
 	else:
 		body = "У тебя билет с остановки «%s»." % _label(status.trip.from)
+	if not status.is_empty():
+		var refund := int(status.trip.get("paid", 0))
+		rows.append(["Сдать билет" + (" · вернуть %d ₽" % refund if refund > 0 else ""), _cancel.bind(stop_id)])
+	if world.friday.has_method("drink_water"):
+		rows.append(["Дорожный буфет  ·  вода и еда", _buffet.bind(stop_id, "")])
 	rows.append(["Отойти", game._close])
 	var kicker := "ЭЛЕКТРИЧКА" if stop_id.ends_with("_rail_station") else "РАСПИСАНИЕ"
 	game._open("regional_travel", kicker, _label(stop_id), body, rows)
@@ -78,6 +102,106 @@ func panel(stop_id: String) -> bool:
 
 func riding() -> bool:
 	return tickets.state.riders.has(HERO)
+
+
+func passenger_action() -> void:
+	if not riding():
+		return
+	var status := tickets.stage(HERO, _time())
+	if status.phase == "arrived":
+		leave()
+		return
+	var trip: Dictionary = status.trip
+	var route := str(trip.id)
+	var minutes := maxi(0, int(trip.arrive) - _minute())
+	var line := "Выйти нужно на остановке «%s». По расписанию прибытие в %s, ещё %d мин." % [
+		_label(trip.to), _clock(int(trip.arrive)), minutes]
+	var story: Dictionary = game.dinner.state.get("serial", {})
+	if story.get("phase") == "reckoning" and story.get("flags", {}).get("escort") == "escort":
+		line += "\nМама придерживает крышку. «Спи, Тёма. Я на поворотах тебя подержу»."
+	elif trip.kind == "train":
+		line += "\nЗа стенкой кто-то выигрывает партию в домино. Судя по звуку, кулаком."
+	elif trip.kind == "ferry":
+		line += "\nВода шуршит о борт. На скамейке нацарапано «Укачало даже буквы»."
+	else:
+		line += "\n«У конечной разбужу, — обещает водитель. — Только ты тоже не проспи»."
+	line += "\n\nВремя в пути пройдёт как обычно."
+	var rows := [["Дремать до прибытия", _arrive.bind(route)]]
+	if world.friday.has_method("drink_water"):
+		rows.append(["Вода и еда в пути", _buffet.bind(str(trip.from), route)])
+	rows.append(["Остаться у окна", game._close])
+	game._open("regional_passenger", "В ПУТИ", _label(trip.to), line, rows)
+
+
+func _arrive(route: String) -> void:
+	if not riding() or str(tickets.state.riders.hero.id) != route:
+		return
+	var target := int(tickets.state.riders.hero.arrive)
+	if target <= _time():
+		return
+	game._close()
+	world.friday.absolute_minute = float(target)
+	# Keep the rider on the seat. The normal clock step still processes
+	# hunger, accrued interest and deadlines before the player disembarks.
+	if world.friday.has_method("_step_clock"):
+		world.friday._step_clock()
+	advance()
+	world.regions.follow(game.player.global_position, true)
+	if game.has_method("_follow_camera"):
+		game.reset_camera = true
+
+
+func _at_counter(stop_id: String, route: String) -> bool:
+	if not route.is_empty():
+		return riding() and str(tickets.state.riders.hero.id) == route
+	return not riding() and _flat_distance(game.player.global_position, world.regions.stop(stop_id)) < 6.
+
+
+func _buffet(stop_id: String, route: String) -> void:
+	if not _at_counter(stop_id, route):
+		return
+	var rows := []
+	var money := tickets.ledger.balance(HERO)
+	var water := float(world.friday.hygiene.body.water) / Routine.FULL_WATER
+	var meal := float(world.friday.week.satiety())
+	var line := "Запас воды %d%%. Сытость %d%%. У тебя %d ₽." % [roundi(water * 100), roundi(meal * 100), money]
+	if water < .995 and money >= WATER_PRICE:
+		rows.append(["Выпить минералку · %d ₽" % WATER_PRICE, _serve.bind(stop_id, route, "water")])
+	elif water < .15 and money < WATER_PRICE:
+		line += "\n«Прибереги мелочь на дорогу. Возьми у нас стакан»."
+		rows.append(["Попросить воды из кулера", _serve.bind(stop_id, route, "cup")])
+	if meal < .995 and money >= SANDWICH_PRICE:
+		rows.append(["Съесть бутерброд · %d ₽" % SANDWICH_PRICE, _serve.bind(stop_id, route, "sandwich")])
+	if rows.is_empty():
+		line += "\nТы сыт и пить пока не хочется." if water >= .995 and meal >= .995 else "\nМинералка стоит %d ₽. Бутерброд — %d ₽. Не хватает денег." % [WATER_PRICE, SANDWICH_PRICE]
+	rows.append(["К расписанию", panel.bind(stop_id)] if route.is_empty() else ["К своему месту", passenger_action])
+	game._open("regional_buffet", "БУФЕТ", _label(stop_id) if route.is_empty() else "У окна", line, rows)
+
+
+func _serve(stop_id: String, route: String, item: String) -> void:
+	if not _at_counter(stop_id, route):
+		return
+	var water := float(world.friday.hygiene.body.water) / Routine.FULL_WATER
+	var cost := WATER_PRICE
+	if item == "sandwich":
+		if world.friday.week.satiety() >= .995:
+			return
+		cost = SANDWICH_PRICE
+	elif item == "cup":
+		if water >= .15 or tickets.ledger.balance(HERO) >= WATER_PRICE:
+			return
+		cost = 0
+	elif item != "water" or water >= .995:
+		return
+	if cost > 0 and not tickets.ledger.transfer(HERO, "buffet_" + stop_id, cost, "travel_" + item):
+		return
+	if item == "sandwich":
+		world.friday.week.eat(item)
+	else:
+		world.friday.hygiene.hydrate()
+	game.sound.effect("plate")
+	game._save()
+	_buffet(stop_id, route)
 
 
 func rail_camera() -> Node3D:
@@ -149,6 +273,25 @@ func _buy(from: String, to: String, invited := false) -> void:
 		game._save()
 	panel(from)
 
+
+func _cancel(stop_id: String) -> void:
+	if not tickets.cancel(HERO):
+		game.hud.message("Этот билет уже погашен.")
+		return
+	advance()
+	game._save()
+	panel(stop_id)
+
+
+func _mail(from: String, to: String) -> void:
+	var trip := tickets.next_trip(from, to, _minute())
+	if trip.is_empty() or not _complete_route(trip) or not tickets.take_mail(HERO, from, to, _minute()):
+		game.hud.message("На этот рейс почта уже ушла.")
+		return
+	game.sound.effect("terminal")
+	game._save()
+	panel(from)
+
 func _wait_at_stop(stop_id: String) -> void:
 	var status := tickets.stage(HERO, _time())
 	if status.get("phase") != "waiting" or status.get("stop") != stop_id:
@@ -157,6 +300,8 @@ func _wait_at_stop(stop_id: String) -> void:
 	if not point.is_finite() or _flat_distance(game.player.global_position, point) > 6.0:
 		return
 	world.friday.absolute_minute = maxf(_time(), float(status.trip.depart) - Transport.BOARDING_MINUTES + 1.0)
+	if world.friday.has_method("_step_clock"):
+		world.friday._step_clock()
 	advance()
 	game._save()
 	panel(stop_id)
@@ -173,7 +318,7 @@ func _board(stop_id: String) -> void:
 		advance()
 		game._close()
 		game.sound.effect("door")
-		game.hud.message("До «%s». Выйти можно по прибытии." % _label(status.trip.to))
+		game.hud.message("До «%s». F — доехать до остановки." % _label(status.trip.to))
 		game._save()
 
 func _make_vehicle(kind: String) -> void:
@@ -280,6 +425,12 @@ func _dock_end(stop: String, first: bool) -> void:
 	var point: Vector3 = route_points[0] if first else route_points[-1]
 	var away := Vector3(point.x - pier.x, 0.0, point.z - pier.z).normalized()
 	var alongside := Vector3(pier.x, point.y, pier.z) + away * 6.0
+	# The stops are on the quay. Each hull berths in the dredged channel beside
+	# the passenger pontoon, clear of the shore and the small launch.
+	if stop == "brod_pier":
+		alongside = Vector3(pier.x + 10.5, point.y, pier.z + 19.0)
+	elif stop == "advokatura_pier":
+		alongside = Vector3(pier.x - 8.5, point.y, pier.z + 18.0)
 	if first:
 		route_points.insert(0, alongside)
 	else:

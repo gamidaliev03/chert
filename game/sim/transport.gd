@@ -108,6 +108,8 @@ func buy(passenger: String, from: String, to: String, minute: int, invited := fa
 		offer.paid = previous.paid
 		if previous.has("sponsor"):
 			offer.sponsor = previous.sponsor
+		if previous.has("parcels"):
+			offer.parcels = previous.parcels
 		state.tickets[passenger] = offer
 		return true
 	var invitation := seat_invitation(passenger, from, to) if invited else {}
@@ -122,6 +124,37 @@ func buy(passenger: String, from: String, to: String, minute: int, invited := fa
 		offer.sponsor = str(invitation.from)
 		ledger.state.intercity_contacts.referrals[invitation.origin].seat_used = true
 	state.tickets[passenger] = offer
+	return true
+
+
+# The last stop is never a trap. The conductor accepts a sealed mailbag
+# in lieu of a fare. This ticket can never be converted back to cash.
+func take_mail(passenger: String, from: String, to: String, minute: int) -> bool:
+	if passenger != "hero" or state.riders.has(passenger) or state.tickets.has(passenger):
+		return false
+	var offer := next_trip(from, to, minute)
+	if offer.is_empty() or not _has_seat(offer) or ledger.balance(passenger) >= fare(passenger, offer):
+		return false
+	offer.paid = 0
+	offer.parcels = true
+	state.tickets[passenger] = offer
+	return true
+
+
+func cancel(passenger: String) -> bool:
+	var ticket: Dictionary = state.tickets.get(passenger, {})
+	if ticket.is_empty() or state.riders.has(passenger):
+		return false
+	var amount := int(ticket.get("paid", 0))
+	if amount > 0 and not ledger.transfer("transport_" + str(ticket.kind), passenger, amount, "cancel_" + str(ticket.id)):
+		return false
+	if ticket.has("sponsor"):
+		var offices: Dictionary = ledger.state.get("intercity_contacts", {}).get("referrals", {})
+		var invitation: Dictionary = offices.get(str(ticket.from).trim_suffix("_station"), {})
+		if invitation.get("from") == ticket.sponsor and invitation.get("seat_used", false):
+			invitation.seat_used = false
+			ledger.transfer("transport_" + str(ticket.kind), "jobs", int(ticket.price), "cancel_" + str(ticket.id))
+	state.tickets.erase(passenger)
 	return true
 
 func offer_work(passenger: String, from: String, minute: int) -> Array[String]:
@@ -198,6 +231,8 @@ func disembark(passenger: String, stop: String, minute: int, exit_clear: bool = 
 	}
 	if rider.has("sponsor"):
 		journey.sponsor = rider.sponsor
+	if rider.has("parcels"):
+		journey.parcels = true
 	state.journeys.append(journey)
 	return true
 

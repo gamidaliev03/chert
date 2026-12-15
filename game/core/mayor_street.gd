@@ -3,6 +3,7 @@ extends RefCounted
 const Reach := preload("res://core/interaction_reach.gd")
 const Sight := preload("res://sim/perception.gd")
 const GUARD := "bereg.199"
+const MAYOR := "mayor_kunis"
 const FEE := 1600
 const LENGTH := 480
 
@@ -12,6 +13,8 @@ var story
 var office
 var record: Dictionary
 var guard: Node3D
+var mayor_actor: Node3D
+var _met_at_door := false
 var trail: Array[Vector3] = []
 var noticed := {}
 var delay := 0.0
@@ -50,6 +53,7 @@ func guarding() -> bool:
 	return on_shift() and is_instance_valid(guard) and guard.is_visible_in_tree() and guard.position.distance_to(game.player.position) < 3.8 and Reach.clear(game.get_world_3d(),guard.position,game.player.position)
 
 func update(delta: float) -> void:
+	_city_hall(delta)
 	if not available():
 		return
 	delay += delta
@@ -71,8 +75,11 @@ func update(delta: float) -> void:
 			if is_instance_valid(guard):
 				guard.reparent(region,true)
 			else:
-				guard = game._actor("mikhail",region,anchor,0)
-				guard.set_meta("resident_id",GUARD)
+				guard = street.create_resident(story.population.current_profile(GUARD))
+				guard.reparent(region, false)
+				guard.global_position = anchor
+			guard.call("hold", "")
+			guard.call("shelter", false, false)
 		if is_instance_valid(guard) and not story.conflict.covers(GUARD):
 			var goal: Vector3 = pos if story.room.is_empty() else story.rooms.door(story.room)
 			if not game.driving and guard.position.distance_to(goal)<48 and (trail.is_empty() or trail[-1].distance_to(goal)>1.05):
@@ -133,3 +140,59 @@ func update(delta: float) -> void:
 			game.hud.message("%s: «Ты за наш счёт теперь мэр?» C — защита. Можно отойти." % resident.name)
 		game._save()
 		return
+
+
+func _city_hall(delta: float) -> void:
+	if story.conflict.covers(MAYOR):
+		return
+	var entry: Vector3 = region.point("kunis_hall")
+	var pos: Vector3 = game.player.global_position
+	if (office.state.office_holder != MAYOR or not story.room.is_empty()
+		or not entry.is_finite() or pos.distance_squared_to(entry) > 47.0 * 47.0):
+		if is_instance_valid(mayor_actor):
+			mayor_actor.hide()
+			mayor_actor.queue_free()
+			mayor_actor = null
+		_met_at_door = false
+		return
+	if not is_instance_valid(mayor_actor):
+		var spot := _front_steps(entry)
+		if not spot.is_finite():
+			return
+		mayor_actor = game._actor("mayor", region, spot, PI)
+		mayor_actor.set_meta("resident_id", MAYOR)
+		mayor_actor.call("personality", MAYOR, 52)
+		mayor_actor.call("hold", "receipt")
+	var toward := pos - mayor_actor.global_position
+	toward.y = 0
+	var yaw := PI
+	if toward.length_squared() < 8.0 * 8.0 and toward.length_squared() > .14:
+		yaw = atan2(-toward.x, -toward.z)
+		if not _met_at_door and Reach.clear(game.get_world_3d(), pos, mayor_actor.global_position):
+			_met_at_door = true
+			mayor_actor.call("gesture", "wave" if office.state.deal.is_empty() else "nod")
+	elif toward.length_squared() > 14.0 * 14.0:
+		_met_at_door = false
+	mayor_actor.rotation.y = rotate_toward(mayor_actor.rotation.y, yaw, delta * 2.81)
+	mayor_actor.call("pose", 0.0, false, delta)
+
+
+func _front_steps(entry: Vector3) -> Vector3:
+	var world: World3D = game.get_world_3d()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = .32
+	capsule.height = 1.74
+	var probe := PhysicsShapeQueryParameters3D.new()
+	probe.shape = capsule
+	probe.collision_mask = 1 | 2 | 4 | 8
+	for side: float in [-1.28, 1.28, -1.84, 1.84]:
+		var spot := entry + Vector3(side, .0, .42)
+		var ray := PhysicsRayQueryParameters3D.create(spot + Vector3.UP, spot - Vector3.UP, 1)
+		var floor_hit := world.direct_space_state.intersect_ray(ray)
+		if floor_hit.is_empty() or floor_hit.normal.y < .76:
+			continue
+		spot.y = float(floor_hit.position.y) + .011
+		probe.transform = Transform3D(Basis.IDENTITY, spot + Vector3.UP * .91)
+		if world.direct_space_state.intersect_shape(probe, 1).is_empty() and Reach.clear(world, entry, spot):
+			return spot
+	return Vector3.INF

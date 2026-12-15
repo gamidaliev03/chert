@@ -3,9 +3,13 @@ config_version=5
 
 [application]
 config/name="ЧЁРТ"
-config/version="0.2.0-dev.brod.12"
+config/version="1.0.0"
 run/main_scene="res://core/main.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
+
+[editor]
+; Godot 4.5.1 may notify the root from an importer worker while loading fonts.
+import/use_multiple_threads=false
 
 [display]
 window/size/viewport_width=1280

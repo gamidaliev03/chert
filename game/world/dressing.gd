@@ -13,6 +13,7 @@ var neon: OmniLight3D
 var nighttime := false
 var _last_precipitation := -1.0
 var _last_snow := false
+var _last_gust:=Vector2.INF
 
 
 func _ready() -> void:
@@ -21,10 +22,11 @@ func _ready() -> void:
 	_billboard(Vector3(17.15, 3.33, 26.3), -0.74)
 	_make_neon()
 	_riverside_grove()
+	preload("res://world/brod/avenue_trees.gd").group(self)
 	_make_rain()
 
 
-func weather(at: Vector3, amount: float, snow := false) -> void:
+func weather(at: Vector3, amount: float, snow := false, wind:=Vector2.ZERO) -> void:
 	if amount != _last_precipitation or snow != _last_snow:
 		_last_precipitation = amount
 		_last_snow = snow
@@ -34,7 +36,15 @@ func weather(at: Vector3, amount: float, snow := false) -> void:
 		precipitation.material_override.set_shader_parameter("intensity", amount)
 		precipitation.material_override.set_shader_parameter("snow", float(snow))
 	if precipitation.visible:
-		precipitation.position = Vector3(roundf(at.x), at.y, roundf(at.z))
+		# Move the volume in whole metre steps. The shader wraps around
+		# world anchors so droplets don't stick to the cab or jump a metre.
+		var anchor:=Vector3(roundf(at.x),at.y,roundf(at.z))
+		if not precipitation.position.is_equal_approx(anchor):
+			precipitation.position=anchor
+			precipitation.material_override.set_shader_parameter("anchor",anchor)
+		if _last_gust!=wind:
+			_last_gust=wind
+			precipitation.material_override.set_shader_parameter("gust",wind)
 
 
 func set_hour(hour: float) -> void:
@@ -58,7 +68,8 @@ func _riverside_grove() -> void:
 	for index in x_positions.size():
 		var x: float = x_positions[index]
 		var setback := 4.6 + float(index % 3) * 3.2
-		var at := Vector3(x, BANK.near_height(x, setback), BANK.near_bank(x) + setback)
+		var z := BANK.near_bank(x)+setback
+		var at := Vector3(x,BANK.sample(x,z)-.1,z)
 		var kind := BIRCH if index % 2 == 0 else PINE
 		var tree := kind.instantiate() as Node3D
 		tree.position = at
@@ -124,11 +135,19 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled;
 uniform float snow = 0.0;
 uniform float intensity = 0.0;
+uniform vec3 anchor=vec3(0.);
+uniform vec2 gust=vec2(.0);
 void vertex() {
-	VERTEX *= mix(vec3(1.),vec3(3.,.13,3.),snow);
-	float height = MODEL_MATRIX[3].y;
-	VERTEX.y += mod(height - TIME * mix(13.0,2.1,snow), 9.0) - mod(height, 9.0);
-	VERTEX.x += VERTEX.y * 0.19 + snow*.32*sin(TIME+MODEL_MATRIX[3].z);
+	float fall=mix(13.6,1.95,snow);
+	vec3 seed=MODEL_MATRIX[3].xyz-anchor;
+	float h=mod(seed.y-TIME*fall,9.);
+	vec2 scatter=seed.xz+gust*(8.-h)*mix(.31,.49,snow);
+	vec2 wrapped=mod(scatter-anchor.xz+9.,18.)-9.;
+	float tip=VERTEX.y;
+	VERTEX*=mix(vec3(1.),vec3(3.,.13,3.),snow);
+	VERTEX.xz-=gust*tip*.31*(1.-snow);
+	VERTEX.y+=h-seed.y;
+	VERTEX.xz+=wrapped-seed.xz+snow*.32*vec2(sin(TIME+seed.z),sin(.71*TIME+seed.x));
 }
 void fragment() {
 	ALBEDO = mix(vec3(0.55, 0.65, 0.73),vec3(.88,.91,.95),snow);

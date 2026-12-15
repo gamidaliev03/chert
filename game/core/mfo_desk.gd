@@ -229,6 +229,10 @@ func _issue(amount: int, serial: int) -> void:
 		or _book().state.contract_serial != serial
 	):
 		return
+	var credit=_book().credit
+	if not credit.document().is_empty():
+		_show("mfo_result","Борька отодвинул бланк","Паспорт в залоге. Забери его в «"+str(credit.document().name)+"».",[["К стойке",_menu]])
+		return
 	var id: String = _book().issue("mfo", "hero", "mfo", amount, _now(), {"site": Counter.SITE})
 	if id.is_empty():
 		_show(

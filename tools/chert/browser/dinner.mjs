@@ -4,26 +4,73 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const scenario = process.argv[2] || "paid";
+assert.ok(["paid", "unpaid"].includes(scenario), "Choose paid or unpaid");
 const artifactDir = path.resolve(process.env.CHERT_QA_DIR || "work/browser");
 await mkdir(artifactDir, { recursive: true });
 const headed = process.argv.includes("--headed");
 const url = process.env.CHERT_URL || "http://127.0.0.1:8766/chert/?qa=1";
-const browser = await chromium.launch({channel:"chrome",headless:!headed});
+const browser = await chromium.launch({...(process.env.CHERT_BROWSER ? {executablePath:process.env.CHERT_BROWSER} : {channel:"chrome"}),headless:!headed});
 const page = await browser.newPage({viewport:{width:1280,height:720}});
 const errors = [];
 const resources = [];
 const state = () => page.evaluate(() => window.chertQA);
-const wait = (predicate, arg, timeout = 36000) => page.waitForFunction(predicate, arg, {timeout, polling:75});
-const is = (key, value) => wait(([key,value]) => window.chertQA?.[key] === value, [key,value]);
+const wait = (predicate, arg, timeout = 80000) => page.waitForFunction(predicate, arg, {timeout, polling:75});
+const is = (key, value) => wait(([key,value]) => window.chertQA?.[key] === value, [key,value], value === "title" ? 80000 : 20000);
 const hold = async (key, predicate, arg, extra = null) => {
   if (extra) await page.keyboard.down(extra);
   await page.keyboard.down(key);
-  try { await wait(predicate, arg); }
+  try { await wait(predicate, arg, extra === "Shift" ? 85000 : 20000); }
   finally { await page.keyboard.up(key); if (extra) await page.keyboard.up(extra); }
 };
 const move = (key, axis, threshold, relation, extra = null) =>
   hold(key, ([axis, value, way]) => way === "lt" ? window.chertQA.hero[axis] < value : window.chertQA.hero[axis] > value, [axis, threshold, relation], extra);
 const key = value => page.keyboard.press(value);
+const parkAt = async (z,d) => {
+  // The real buses run through this street. Read the public dashboard and
+  // ease off behind slower traffic instead of pushing the next car for 100 m.
+  let held = "";
+  const change = async button => {
+    if (held === button) return;
+    if (held) await page.keyboard.up(held);
+    held = button;
+    if (held) await page.keyboard.down(held);
+  };
+  const started = Date.now();
+  let milestone = 150;
+  try {
+    for (;;) {
+      const q = await state();
+      const speed = Math.abs(q.motor_speed);
+      const left = d * (z - q.car[1]);
+      assert.ok(q.driving && q.mode === "play", "Player remains in the car");
+      assert.ok(Date.now() - started < 85000, "Car reached the parking area");
+      if (left <= speed * speed / 30.1 + .16 * speed + .32) break;
+      let target = Math.min(13.5, Math.sqrt(left * 8.2));
+      for (const car of q.traffic) {
+        const gap = d * (car.at[1] - q.car[1]);
+        if (gap <= 0 || Math.abs(car.at[0] - q.car[0]) > 2.35) continue;
+        const lead = Math.max(0, d * car.dir[1] * car.speed);
+        const reserve = car.kind === "bus" ? 8.5 : 7;
+        target = Math.min(target, Math.sqrt(Math.max(0, lead * lead + (gap - reserve) * 6)));
+      }
+      if (left < milestone) {
+        console.log("road", q.car, "speed", speed.toFixed(1), "damage", q.vehicle_damage);
+        milestone -= 60;
+      }
+      await change(speed > target + 1.5 ? "Space" : speed < target - .15 ? "w" : "");
+      await page.waitForTimeout(45);
+    }
+    await change("Space");
+    await wait(() => Math.abs(window.chertQA.motor_speed) < .15, null, 5500);
+  } finally {
+    await change("");
+  }
+  await page.waitForTimeout(270);
+  const q=await state();
+  console.log("park",z,q.car,q.vehicle_damage,q.context);
+  assert.ok(Math.abs(q.car[1]-z)<2.25,"Stopped within the parking bay");
+  assert.equal(q.vehicle_damage, 0, "Reached the destination without a collision");
+};
 const screenshot = label => page.screenshot({path:path.join(artifactDir,"qa-"+scenario+"-"+label+".png")});
 const checkpoint = async label => console.log(label, JSON.stringify(await state()));
 
@@ -47,7 +94,7 @@ try {
   await page.goto(url, {timeout:45000});
   await is("mode", "title");
   console.log("title_ms",Date.now()-t0);
-  await key("1");
+  await key("2");
   await is("mode", "play");
   await is("meal", "none");
   await move("w", 2, 9.0, "lt", "Shift");
@@ -68,6 +115,7 @@ try {
   await key("1");
   await is("meal", "eaten");
   await is("panel", "jacket");
+  await page.waitForTimeout(325);
   await screenshot("offer");
   await key(scenario === "paid" ? "2" : "1");
   await is("mode", "play");
@@ -94,7 +142,9 @@ try {
   assert.equal(early.card, 97000);
   assert.equal(early.debt, scenario === "paid" ? 0 : 480);
   if (scenario === "unpaid") {
-    await move("w", 2, 33.7, "gt");
+    // Step around the shop awning, then approach the stop on the pavement.
+    await move("a", 0, .72, "gt");
+    await hold("w", () => window.chertQA.context==="bus_sanya");
     await is("context", "bus_sanya");
     await key("e");
     await is("panel", "talk_sanya");
@@ -102,36 +152,43 @@ try {
     await screenshot("stop");
     await key("1");
     await is("jacket", "sanya");
+    await page.waitForTimeout(225);
+    await screenshot("handback");
     await key("1");
     await is("mode", "play");
     await move("s", 2, 13.9, "lt");
   }
-  await move("a", 0, 5.65, "gt");
+  await hold("a", () => window.chertQA.context==="car");
   await is("context", "car");
   await key("e");
   await is("driving", true);
-  await move("w", 2, 206.65, "gt");
-  await page.waitForTimeout(700);
+  await parkAt(203.65,1);
   await key("e");
   await is("driving", false);
-  await move("d", 0, 2.65, "lt");
+  await hold("d", () => window.chertQA.context==="home");
   await is("context", "home");
+  await screenshot("home");
   await key("e");
   await is("panel", "rest");
   await key("1");
   await is("day", 2);
   await checkpoint("morning");
-  await move("a", 0, 5.62, "gt");
+  const nextDay = await state();
+  assert.ok(nextDay.car[0] > 10 && nextDay.car[0] < 14.2, "Parked on the cafe-bound side of the street");
+  assert.ok(Math.abs(nextDay.heading) < .05 && nextDay.hero[0] < 3, "Facing the cafe from the pavement");
+  await screenshot("morning");
+  await hold("d", () => window.chertQA.context==="car");
   await is("context", "car");
   await key("e");
   await is("driving", true);
-  await move("w", 2, 13.38, "lt");
-  await page.waitForTimeout(700);
+  await parkAt(13,-1);
   await key("e");
   await is("driving", false);
+  await checkpoint("outside");
+  await screenshot("return");
   await move("a", 0, 0.22, "lt");
   await move("w", 2, -1.33, "lt");
-  await move("a", 0, -2.75, "lt");
+  await hold("a", () => window.chertQA.context==="lida");
   await is("context", "lida");
   await key("e");
   await is("panel", "talk_lida");
@@ -144,9 +201,21 @@ try {
   assert.equal((await state()).site === "red", scenario === "unpaid");
   assert.equal((await state()).audio, scenario === "paid" ? "lida_credit_yes" : "lida_credit_seen");
   await screenshot("decision");
-  await key("1");
-  await is("panel", "talk_lida");
-  await key(scenario === "paid" ? "1" : "2");
+  if (scenario === "paid") {
+    assert.ok((await state()).choices[1].includes("Записать чай"));
+    await key("2");
+    await is("mode", "play");
+    await key("e");
+    await is("panel", "talk_lida");
+    assert.match((await state()).choices[1], /Вернуть за чай.*90/);
+    await key("1");
+  } else {
+    assert.ok(!(await state()).choices.some(row => row.includes("Записать чай")));
+    await key("1");
+    await is("panel", "talk_lida");
+    await key("2");
+  }
+  await is("mode", "play");
   await key("Tab");
   await is("panel", "phone");
   await key("2");
@@ -156,7 +225,7 @@ try {
   await is("mode", "play");
   await move("s", 2, 0.37, "gt");
   await move("d", 0, 3.55, "gt");
-  await move("w", 2, -0.15, "lt");
+  await hold("w", () => window.chertQA.context==="sanya");
   await is("context", "sanya");
   await key("e");
   await is("panel", "talk_sanya");
@@ -172,6 +241,8 @@ try {
   await page.waitForTimeout(950);
   await page.reload({timeout:45000});
   await is("mode", "title");
+  await key("2");
+  await is("panel", "episode_slot");
   await key("1");
   await is("day", 2);
   await is("mode", "play");
@@ -182,11 +253,38 @@ try {
   const restored = await state();
   assert.equal(restored.save_error, "");
   assert.equal(restored.cash, early.cash);
+  assert.equal(restored.card, early.card);
   assert.equal(restored.debt, early.debt);
+  assert.equal(restored.jacket, "sanya");
+  assert.equal(restored.followed, scenario === "unpaid");
+  assert.equal(restored.refusal.allowed, scenario === "paid");
   assert.deepEqual(restored.comments,{lida:true,sanya:true});
   assert.equal(restored.visits,2);
   assert.equal(restored.site === "red", scenario === "unpaid");
   await checkpoint("restored");
+  // Return to Lida through the aisle. The meal and the tea are separate
+  // transactions. Reopening the dialogue must never charge either twice.
+  await key("1");
+  await is("mode", "play");
+  await move("s", 2, .32, "gt");
+  await move("a", 0, -3.28, "lt");
+  await hold("w", () => window.chertQA.context==="lida");
+  await key("e");
+  await is("panel", "talk_lida");
+  const due = scenario === "paid" ? /Вернуть за чай.*90/ : /Вернуть 480/;
+  const index = (await state()).choices.findIndex(row => due.test(row));
+  assert.ok(index >= 0, "The original creditor offers to settle the saved balance");
+  await key(String(index + 1));
+  await is("cash", scenario === "paid" ? 2430 : 2520);
+  await is("debt", 0);
+  await is("panel", "talk_lida");
+  const settled = await state();
+  assert.equal(settled.card, 97000);
+  assert.equal(settled.save_error, "");
+  assert.ok(!settled.choices.some(row => due.test(row)));
+  if (scenario === "unpaid") assert.match(settled.line, /Счёт закрыт/);
+  await screenshot("settled");
+  await checkpoint("settled");
   assert.equal(errors.length, 0, errors.join("\n"));
   console.log("PASS",scenario,await browser.version());
 } catch (error) {

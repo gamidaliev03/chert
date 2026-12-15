@@ -1,10 +1,17 @@
 extends RefCounted
 
+const Friends:=preload("res://vehicles/friends/catalog.gd")
 const Car := preload("res://core/car.gd")
 const Ledger := preload("res://sim/ledger.gd")
 const HOURS := preload("res://sim/city_employment.gd")
+# Park facing along the kerb. Driving off used to cut directly across
+# both streams of pedestrians on the pavement.
+const YARD:=Vector3(3.06,.055,203.32)
+const YARD_YAW:=-.083
+const OLD_YARD:=Vector3(.74,.06,203.88)
+const OLD_START:=Vector3(-.43,.038,201.8)
 const STATION := Vector3(0,.035,152)
-const SALES_BAY := Vector3(-306,9.13,283)
+const SALES_BAY := Vector3(-306,0.,283)
 const PRICE := 36500
 const BRAKES := 2800
 const NAMES := {"sedan":"заёмная легковая", "ambulance":"служебная 03-12", "private":"синий «Спутник»"}
@@ -19,6 +26,12 @@ func setup(game, original: Car) -> void:
 		vehicles[id] = vehicle
 		if id == "private":
 			vehicle.paint_private()
+	for id:String in Friends.DRIVERS:
+		var vehicle:=Car.new()
+		vehicle.friend_id=id
+		vehicle.name="Car_"+id
+		game.add_child(vehicle)
+		vehicles[id]=vehicle
 	reset(game,false)
 
 func reset(game, campaign: bool) -> void:
@@ -28,6 +41,13 @@ func reset(game, campaign: bool) -> void:
 		vehicle.set_condition(0,false)
 		vehicle.position = STATION if id == "ambulance" else (SALES_BAY if id == "private" else Car.START)
 		vehicle.rotation.y = PI if id == "ambulance" else 0.0
+		if Friends.DRIVERS.has(id):
+			vehicle.position=Friends.DRIVERS[id][3]
+			vehicle.rotation.y=Friends.DRIVERS[id][4]
+			for hinge:String in ["DoorLeft","DoorRight"]:
+				var door:Node3D=vehicle._model.find_child(hinge,true,false)
+				if door:
+					door.rotation.y=.0
 		vehicle.reset_motion()
 		vehicle.visible = campaign or id == "sedan"
 		vehicle.collision_layer = Car.VEHICLE_LAYER if vehicle.visible else 0
@@ -50,8 +70,36 @@ func restore(game, save: Dictionary) -> void:
 		var vehicle: Car = vehicles[id]
 		if vehicle != game.car:
 			vehicle.restore_state(fleet.get(id,{}))
+			# Only migrate an untouched yard opening. Authored positions
+			# and any cars a player actually moved keep their exact pose.
+			if id=="cherry" and game.hurry and game.player.position.distance_to(OLD_YARD)<.09 and vehicle.position.distance_to(OLD_START)<.09 and absf(vehicle.speed)<.01 and int(game.dinner.state.get("infamy",{}).get("vehicles",{}).get("cherry",{}).get("times",0))==0:
+				vehicle.position=Friends.DRIVERS[id][3]
+				vehicle.rotation.y=Friends.DRIVERS[id][4]
+				vehicle.reset_motion()
+				game.player.position=YARD
+				game.player.heading=YARD_YAW
+				game.player.visual.rotation.y=game.player.heading
 		var record := condition(game,id)
 		vehicle.set_condition(int(record.get("damage",0)),bool(record.get("brakes",false)))
+
+func place_showroom(game,landscape) -> void:
+	# The rolling countryside is generated from each party's seed. Old saves
+	# had one constant altitude and could put the car above or below the road.
+	var vehicle:Car=vehicles.private
+	var x:=SALES_BAY.x
+	var z:=SALES_BAY.z
+	if Vector2(vehicle.position.x-x,vehicle.position.z-z).length()>.035 or absf(vehicle.speed)>.15:
+		return
+	var floor_y:float=landscape.height_at(x,z)+.102
+	if game.car==vehicle and game.driving and absf(vehicle.position.y-floor_y)<.15:
+		return
+	vehicle.position.y=floor_y
+	vehicle.reset_motion()
+	var p:=Vector3(landscape.height_at(x-1.,z)-landscape.height_at(x+1.,z),2.,landscape.height_at(x,z-1.)-landscape.height_at(x,z+1.))
+	vehicle.set_road_plane(vehicle.global_basis.inverse()*p.normalized(),true)
+	if game.car==vehicle and game.driving:
+		game.player.position=vehicle.position
+
 
 func condition(game,id: String) -> Dictionary:
 	if id == "sedan":
@@ -74,6 +122,8 @@ func nearest(game) -> Car:
 func enterable(game, vehicle: Car) -> bool:
 	if vehicle == null:
 		return false
+	if not vehicle.friend_id.is_empty():
+		return game.friday.active and game.friday.room.is_empty() and not game.visit_was_inside and not game.friday.conflict.active()
 	if vehicle == vehicles.ambulance:
 		return game.friday.active and (game.friday.campaign.progress.employed or game.dinner.state.get("issued_van",false))
 	if vehicle == vehicles.private:
@@ -90,6 +140,13 @@ func impact(game, speed: float) -> String:
 	record.last_impact = minute
 	game.car.set_condition(damage,record.get("brakes",false))
 	var line := "Удар. Состояние кузова %d%%." % (100-damage)
+	if Friends.DRIVERS.has(id) and game.friday.active and damage>old:
+		var owner:String=Friends.DRIVERS[id][0]
+		var cost:int=game.infamy.crash(id,owner,old,damage)
+		if cost>0:
+			game.friday.phone.advance(minute)
+			game.keys._say(id,"Кузов   ·   +%d ₽ долга"%cost,"road_dent" if game.keys.notice_time<1. else "")
+			line="Ремонт   ·   %d ₽    /    Кузов %d%%"%[game.infamy.garage_bill(id),100-damage]
 	if id == "ambulance" and damage > old:
 		var charge := (damage-old)*35
 		var contract := Ledger.new(game.dinner.state).issue("brod_dispatch","hero","tab",charge,minute,{"site":"brod_dispatch"})
@@ -125,9 +182,10 @@ func panel(game, note := "") -> void:
 	if not id.is_empty():
 		var record := condition(game,id)
 		var damage := int(record.get("damage",0))
-		body = "%s · кузов %d%%. %s" % [NAMES[id].capitalize(),100-damage,"Тормоза усилены." if record.get("brakes",false) else "Штатные тормоза."]
+		body = "%s · кузов %d%%. %s" % [str(Friends.DRIVERS[id][2] if Friends.DRIVERS.has(id) else NAMES[id]).capitalize(),100-damage,"Тормоза усилены." if record.get("brakes",false) else "Штатные тормоза."]
 		if damage>0:
-			options.append(["Выправить кузов · %d ₽" % (damage*28+180),service.bind(game,id,"repair")])
+			var cost:int=game.infamy.garage_bill(id) if Friends.DRIVERS.has(id) else -1
+			options.append([("Кузов · оплачено" if cost==0 else ("Выправить кузов · %d ₽" % (cost if cost>0 else damage*28+180))),service.bind(game,id,"repair")])
 		if not record.get("brakes",false) and id=="private":
 			options.append(["Установить колодки «Спуск» · %d ₽" % BRAKES,service.bind(game,id,"brakes")])
 	if not game.dinner.state.get("owns_sputnik",false):
@@ -155,7 +213,20 @@ func service(game,id: String,action: String) -> void:
 				cost=BRAKES
 	if cost<=0:
 		return
-	if not ledger.transfer("hero","brod_garage",cost,"garage_"+action):
+	var invoice:int=game.infamy.garage_bill(id) if action=="repair" and Friends.DRIVERS.has(id) else -1
+	var settled:=false
+	if invoice>=0:
+		cost=invoice
+		var vehicle:Dictionary=game.infamy.car(id)
+		settled=cost==0 or ledger.repay(vehicle.bill,"hero",cost,int(game.friday.absolute_minute))==cost
+		if settled:
+			vehicle.condition=0
+			vehicle.settled=vehicle.get("cost",0)
+			game.friday.phone.advance(int(game.friday.absolute_minute))
+			game.infamy.repair("scratch/"+id)
+	else:
+		settled=ledger.transfer("hero","brod_garage",cost,"garage_"+action)
+	if not settled:
 		panel(game,"Мастер вернул терминал. На счёте не хватает денег.")
 		return
 	match action:

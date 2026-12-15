@@ -5,7 +5,6 @@ const Shell := preload("res://world/brod/architecture.gd")
 const Builder := preload("res://world/brod/block_mesh.gd")
 const BIRCH := preload("res://art/canon_grove/birch.tscn")
 const PARKED := preload("res://vehicles/sedan.glb")
-const WALL_SHADER := preload("res://world/brod/frontage.gdshader")
 const X := [-351.,-271.,-193.,-120.,-48.]
 const Z := [38.,146.,214.,280.]
 const DISTRICTS := {
@@ -19,13 +18,13 @@ var _lots := {}
 var _walks := {}
 var _furniture := {}
 var _blocked: Array[Rect2] = []
+var _map_shapes: Array[Dictionary] = []
 var _existing_lines := {}
 var _paint := ShaderMaterial.new()
 var _hour := -1.0
 
 func _init() -> void:
-	_paint.shader = WALL_SHADER
-	_paint.set_shader_parameter("paint",preload("res://world/brod/facades.webp"))
+	_paint = preload("res://world/brod/finishes.gd").frontage()
 	set_hour(12.0)
 
 func install(regions) -> void:
@@ -35,6 +34,7 @@ func install(regions) -> void:
 	_walks.clear()
 	_furniture.clear()
 	_blocked.clear()
+	_map_shapes.clear()
 	_existing_lines.clear()
 	for cell in regions._segments:
 		if cell.x >= -3 and cell.x <= 0 and cell.y >= -1 and cell.y <= 2:
@@ -79,7 +79,16 @@ func set_weather(season: int,wet: float) -> void:
 	_paint.set_shader_parameter("season",clampi(season,0,3))
 	_paint.set_shader_parameter("wet",wet)
 
+func map_geometry(area: Rect2) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for item in _map_shapes:
+		if Rect2(item.start,item.end-item.start).abs().grow(5.).intersects(area):
+			result.append(item)
+	return result
+
+
 func _street(regions, a: Vector2,b: Vector2,width: float) -> void:
+	_map_shapes.append({"kind":"road","start":a,"end":b,"width":width})
 	var from := "brod_junction_%d_%d" % [int(a.x),int(a.y)]
 	var to := "brod_junction_%d_%d" % [int(b.x),int(b.y)]
 	regions._link(from,to,PackedVector2Array([a,b]),width,"routing")
@@ -221,6 +230,7 @@ func _lot(regions,p: Vector2,w: float,d: float,floors: int,style: int,serial: in
 	if high-low>5.2:
 		return false
 	_blocked.append(rect.grow(.9))
+	_map_shapes.append({"kind":"building","start":rect.position,"end":rect.end})
 	var entrances := []
 	var bays:=maxi(3,floori(w/(4.1 if style==3 else 3.25)))
 	for front: int in [-1,1]:
@@ -273,6 +283,9 @@ func build_cell(regions,where: Vector2i,tile: Node3D) -> void:
 	for walk in _walks.get(where,[]):
 		var p: PackedVector3Array=walk[0]
 		b.ground(p,walk[1],Color("#d3d1ca") if walk[1]==11 else (Color("#b4b2a3") if walk[1]==15 else Color.WHITE),walk[1]!=26,walk[2],walk[3])
+	# Broad ground strips reach all the way to Sadovaya. Do not use their
+	# combined bounds for every apartment in the western quarter.
+	b.flush_draw(tile,_paint,"BrodStreetBed",false)
 	for lot: Dictionary in _lots.get(where,[]):
 		b.frame(Vector3(lot.at.x,lot.base,lot.at.y),lot.angle)
 		Shell.building(b,lot)
@@ -287,6 +300,7 @@ func build_cell(regions,where: Vector2i,tile: Node3D) -> void:
 			instance.rotation.y=data[1]
 			if data[0]=="birch":
 				instance.scale*=.79
+				instance.position.y-=.11
 			else:
 				for part in instance.find_children("*","MeshInstance3D",true,false):
 					part.visibility_range_end=86.0

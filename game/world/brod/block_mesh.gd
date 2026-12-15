@@ -7,6 +7,7 @@ var uv := PackedVector2Array()
 var uv2 := PackedVector2Array()
 var colors := PackedColorArray()
 var indices := PackedInt32Array()
+var ground_ranges := {}
 var walk_faces := PackedVector3Array()
 var body := StaticBody3D.new()
 var origin := Vector3.ZERO
@@ -30,7 +31,7 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, tile:
 		colors.append(tint)
 	var hi := repeat - Vector2(.0001,.0001)
 	uv.append_array(PackedVector2Array([Vector2(0,hi.y),hi,Vector2(hi.x,0),Vector2.ZERO]))
-	var reverse := (ps[1]-ps[0]).cross(ps[2]-ps[0]).dot(norm) > 0
+	var reverse := (ps[2]-ps[0]).cross(ps[3]-ps[1]).dot(norm) > 0
 	for i: int in ([0,2,1,0,3,2] if reverse else [0,1,2,0,2,3]):
 		indices.append(offset+i)
 		if walk:
@@ -38,6 +39,7 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, tile:
 
 func ground(polygon: PackedVector3Array, tile: int, tint: Color, collision: bool,source: Vector2,flank: Vector2) -> void:
 	var start := vertices.size()
+	var offset := indices.size()
 	for point in polygon:
 		vertices.append(point)
 		normals.append(Vector3.UP)
@@ -53,6 +55,8 @@ func ground(polygon: PackedVector3Array, tile: int, tint: Color, collision: bool
 			indices.append(start+index)
 			if collision:
 				walk_faces.append(polygon[index])
+	if offset < indices.size():
+		ground_ranges[offset] = indices.size()
 
 func box(center: Vector3, size: Vector3, tile: int, tint: Color, scale_uv := 2.3, solid := false) -> void:
 	var lo := center-size*.5
@@ -79,9 +83,18 @@ func panel(x: float,y: float,z: float,w: float,h: float,tile: int,tint: Color,fa
 	var half := w*.5 * face
 	quad(Vector3(x-half,y,z),Vector3(x+half,y,z),Vector3(x+half,y+h,z),Vector3(x-half,y+h,z),Vector3(0,0,face),tile,Vector2.ONE,tint,lit)
 
-func finish(parent: Node3D, material: Material) -> void:
+func _detail_levels() -> Dictionary:
+	return {}
+
+
+func _prepare_draw(_draw: MeshInstance3D,_lods: Dictionary) -> void:
+	pass
+
+
+# Visual sections can be culled independently. They continue to share the
+# original collision body, path faces and order of physical shapes.
+func flush_draw(parent: Node3D,material: Material,label: String,shadow := true) -> void:
 	if indices.is_empty():
-		body.free()
 		return
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
@@ -92,17 +105,36 @@ func finish(parent: Node3D, material: Material) -> void:
 	a[Mesh.ARRAY_TEX_UV2]=uv2
 	a[Mesh.ARRAY_INDEX]=indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+	var lods := _detail_levels()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a,[],lods)
 	mesh.surface_set_material(0,material)
 	var draw := MeshInstance3D.new()
-	draw.name = "BrodFrontages"
+	draw.name = label
 	draw.mesh = mesh
+	if shadow:
+		_prepare_draw(draw,lods)
+	else:
+		draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(draw)
+	vertices.clear()
+	normals.clear()
+	colors.clear()
+	uv.clear()
+	uv2.clear()
+	indices.clear()
+	ground_ranges.clear()
+
+
+func finish(parent: Node3D, material: Material) -> void:
+	flush_draw(parent,material,"BrodFrontages")
 	if not walk_faces.is_empty():
 		var path := ConcavePolygonShape3D.new()
 		path.set_faces(walk_faces)
 		var shape := CollisionShape3D.new()
 		shape.shape = path
 		body.add_child(shape)
-	body.name = "BrodStreetCollision"
-	parent.add_child(body)
+	if body.get_child_count() == 0:
+		body.free()
+	else:
+		body.name = "BrodStreetCollision"
+		parent.add_child(body)
